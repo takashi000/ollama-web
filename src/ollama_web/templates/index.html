@@ -12,6 +12,7 @@
   <script src="{{ url_for('static', path='vendor/purify.min.js') }}"></script>
   <script src="{{ url_for('static', path='vendor/highlight.min.js') }}"></script>
   <script src="{{ url_for('static', path='vendor/katex.min.js') }}"></script>
+  <script src="{{ url_for('static', path='math-policy.js') }}"></script>
   <meta name="ollama-web-i18n" content="{{ messages | tojson | forceescape }}" />
   <script src="{{ url_for('static', path='i18n.js') }}"></script>
 </head>
@@ -65,12 +66,14 @@
 
     <div id="attachments"></div>
 
+    <p id="math-editor-load-status" role="status" hidden></p>
     <form id="input-form">
       <div class="input-row">
         <label class="attach-btn" title="{{ t('chat.attach_file') }}">
           <input type="file" id="file-input" multiple accept="*/*" />
           📎
         </label>
+        <button type="button" id="math-editor-btn" disabled aria-label="{{ t('math.title') }}" title="{{ t('math.title') }}">ƒx</button>
         <textarea id="input" placeholder="{{ t('chat.input_placeholder') }}"
                   rows="2" autofocus></textarea>
         <button type="submit" id="send-btn">{{ t('common.send') }}</button>
@@ -78,6 +81,25 @@
       </div>
     </form>
   </div>
+
+  <dialog id="math-editor-dialog" aria-labelledby="math-editor-title" aria-describedby="math-editor-help">
+    <h2 id="math-editor-title">{{ t('math.title') }}</h2>
+    <p id="math-editor-help">{{ t('math.help') }}</p>
+    <div id="math-field-host"></div>
+    <label class="math-format-label" for="math-display">{{ t('math.format') }}</label>
+    <select id="math-display">
+      <option value="inline">{{ t('math.inline') }}</option>
+      <option value="block">{{ t('math.block') }}</option>
+    </select>
+    <div id="math-preview" role="region" aria-label="{{ t('math.preview') }}"></div>
+    <p id="math-editor-status" role="status" aria-live="polite"></p>
+    <div class="math-actions">
+      <button type="button" id="math-keyboard-toggle" aria-pressed="false">{{ t('math.keyboard') }}</button>
+      <button type="button" id="math-editor-cancel">{{ t('math.cancel') }}</button>
+      <button type="button" id="math-editor-insert" disabled>{{ t('math.insert') }}</button>
+    </div>
+    <div id="math-keyboard-container"></div>
+  </dialog>
 
   <div id="delete-session-modal" class="modal" aria-hidden="true">
     <div class="modal-content confirm-modal-content" role="dialog" aria-modal="true"
@@ -235,5 +257,8 @@
   <script src="{{ url_for('static', path='mcp.js') }}"></script>
   <script src="{{ url_for('static', path='settings-actions.js') }}"></script>
   <script src="{{ url_for('static', path='app.js') }}"></script>
+  <script src="{{ url_for('static', path='vendor/mathlive/mathlive.min.js') }}"></script>
+  <script src="{{ url_for('static', path='mathlive-config.js') }}"></script>
+  <script src="{{ url_for('static', path='math-editor.js') }}"></script>
 </body>
 </html>

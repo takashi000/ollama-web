@@ -21,6 +21,16 @@ const deleteSessionConfirmBtn = document.getElementById("delete-session-confirm"
 const deleteSessionStatus = document.getElementById("delete-session-status");
 const TOOLS = window.TOOLS || [];
 
+// This listener is installed before the optional editor scripts load.
+window.addEventListener("error", (event) => {
+  const source = event.target;
+  if (source instanceof HTMLScriptElement && /(?:mathlive\.min|mathlive-config|math-editor)\.js(?:\?|$)/.test(source.src)) {
+    const status = document.getElementById("math-editor-load-status");
+    status.textContent = t("math.error_unavailable");
+    status.hidden = false;
+  }
+}, true);
+
 let currentSessionId = null;
 let currentSession = null;
 let pendingFiles = [];
@@ -143,21 +153,7 @@ function renderMarkdown(text) {
 }
 
 function renderMathIn(el) {
-  if (typeof katex === "undefined" || !katex.render) return;
-  el.querySelectorAll(".math-inline").forEach((node) => {
-    try {
-      katex.render(node.textContent, node, { throwOnError: false, displayMode: false });
-    } catch {
-      /* ignore */
-    }
-  });
-  el.querySelectorAll(".math-block").forEach((node) => {
-    try {
-      katex.render(node.textContent, node, { throwOnError: false, displayMode: true });
-    } catch {
-      /* ignore */
-    }
-  });
+  window.MathPolicy?.renderAll(el);
 }
 
 function highlightIn(el) {
@@ -325,6 +321,7 @@ function renderSessionList(sessions) {
 }
 
 async function createSession() {
+  document.dispatchEvent(new Event("chat-session-change"));
   try {
     const res = await csrfFetch("/api/sessions", { method: "POST" });
     if (!res.ok) throw new Error(res.statusText);
@@ -359,6 +356,7 @@ function closeDeleteSessionDialog({ restoreFocus = true } = {}) {
 }
 
 async function deleteSession(id) {
+  document.dispatchEvent(new Event("chat-session-change"));
   try {
     const res = await csrfFetch(`/api/sessions/${id}`, { method: "DELETE" });
     if (!res.ok) throw new Error(res.statusText);
@@ -381,6 +379,7 @@ async function deleteSession(id) {
 }
 
 async function selectSession(id) {
+  document.dispatchEvent(new Event("chat-session-change"));
   try {
     const res = await fetch(`/api/sessions/${id}`);
     if (!res.ok) throw new Error(res.statusText);
@@ -652,6 +651,7 @@ document.addEventListener("keydown", (e) => {
 modelSelect.addEventListener("change", loadModelCapabilities);
 
 async function send() {
+  if (document.getElementById("math-editor-dialog")?.open) return;
   const text = inputEl.value.trim();
   if (!text && !pendingFiles.length) return;
 
@@ -677,6 +677,7 @@ async function send() {
   }
   const { body: userBody, div: userDiv, copyBtn: userCopyBtn } = addMessage("user", userRawText);
   userBody.innerHTML = renderMarkdown(displayContent);
+  renderMathIn(userBody);
   highlightIn(userBody);
 
   pendingFiles = [];

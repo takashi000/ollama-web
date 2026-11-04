@@ -268,6 +268,24 @@ See [tool result handling](docs/tools-schema.md) for details.
 Set `OLLAMA_WEB_LIVE_MODEL` to an installed model to include live Ollama tests.
 
 
+## Formula editor
+
+Click **ƒx** to the left of the message input. Use a physical keyboard or the
+**Math keyboard** to edit fractions, powers, subscripts, roots, Greek letters,
+integrals and sums. Choose **Inline** or **Separate line**, check the KaTeX preview,
+then **Insert**. The formula replaces the selection captured when opening the editor;
+otherwise it is inserted at the cursor. Escape or **Cancel** keeps the draft.
+Enter never sends a message from the editor. The message input remains plain text:
+formulas use `$…$` or `$$…$$`, and copying/history preserve that LaTeX text.
+
+Formula input is limited to 2048 UTF-16 code units and 32 brace levels. Unsupported
+commands (including links, HTML, images, user macros and dimensions) are rejected;
+such formulas in messages remain text. Assets are bundled locally; there is no CDN
+fallback. If loading fails, cancel the editor and continue using the message input.
+Handwriting, calculation, graphs and click-to-reedit sent formulas are outside scope.
+See [design and verification](docs/matheditor.md) for limits, security, test commands
+and outstanding iOS Safari / Android Chrome physical-device checks.
+
 ## License
 
 SPDX-License-Identifier: MIT

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import argparse
+import json
 import os
 import subprocess
 import tarfile
@@ -17,12 +19,19 @@ from packaging.specifiers import SpecifierSet
 _ASSETS = [
     "ollama_web/templates/index.html",
     "ollama_web/static/app.js",
+    "ollama_web/static/math-policy.js",
+    "ollama_web/static/mathlive-config.js",
+    "ollama_web/static/math-editor.js",
     "ollama_web/static/vendor/purify.min.js",
     "ollama_web/i18n/messages/ja.json",
     "ollama_web/i18n/messages/en.json",
     "ollama_web/prompts/ja.json",
     "ollama_web/prompts/en.json",
 ]
+for _package in json.loads(
+    (Path(__file__).resolve().parents[1] / "docs/math-assets.json").read_text(encoding="utf-8")
+):
+    _ASSETS.extend(path.removeprefix("src/") for path in _package["files"])
 
 
 def check_archives(wheel: Path) -> None:
@@ -51,13 +60,27 @@ def check_archives(wheel: Path) -> None:
     with tarfile.open(sources[0]) as archive:
         names = archive.getnames()
         assert all(any(name.endswith(f"/src/{asset}") for name in names) for asset in _ASSETS)
+        assert all(
+            any(name.endswith(f"/{path}") for name in names)
+            for path in [
+                "docs/matheditor.md",
+                "docs/math-assets.json",
+                "docs/math-security-audit.json",
+                "scripts/vendor_math_assets.py",
+                "scripts/audit_math_assets.py",
+                "README_ja.md",
+            ]
+        )
 
 
 def main() -> None:
     root = Path(__file__).resolve().parents[1]
-    wheels = list((root / "dist" / "security-validation").glob("ollama_web-*.whl"))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dist-dir", type=Path, default=root / "dist/security-validation")
+    args = parser.parse_args()
+    wheels = list(args.dist_dir.glob("ollama_web-*.whl"))
     if len(wheels) != 1:
-        raise SystemExit("Expected exactly one ollama-web wheel in dist/security-validation/.")
+        raise SystemExit(f"Expected exactly one ollama-web wheel in {args.dist_dir}.")
     check_archives(wheels[0])
 
     with tempfile.TemporaryDirectory(prefix="ollama-web-wheel-") as directory:

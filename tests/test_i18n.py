@@ -53,7 +53,8 @@ def _referenced_message_keys() -> set[str]:
     for path in _SRC.rglob("*.html"):
         referenced.update(_extract_template_keys(path))
     for path in _SRC.rglob("*.js"):
-        referenced.update(_extract_js_keys(path))
+        if "vendor" not in path.parts:
+            referenced.update(_extract_js_keys(path))
     for path in _SRC.rglob("*.py"):
         referenced.update(_extract_python_t_keys(path))
     return referenced

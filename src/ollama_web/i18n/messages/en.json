@@ -161,5 +161,25 @@
       "tool_total_limit": "Retrieval reached the limit in the previous settings."
     },
     "usage_title": "Context usage"
+  },
+  "math": {
+    "previous": "Move left",
+    "next": "Move right",
+    "delete": "Delete",
+    "title": "Math editor",
+    "help": "Edit with your keyboard or the math keyboard. Enter does not send. Maximum 2048 LaTeX characters.",
+    "field": "Formula",
+    "format": "Format",
+    "inline": "Inline",
+    "block": "Separate line",
+    "preview": "Formula preview",
+    "keyboard": "Math keyboard",
+    "cancel": "Cancel",
+    "insert": "Insert",
+    "error_empty": "Enter a formula.",
+    "error_limit": "Formula exceeds the length or nesting limit.",
+    "error_invalid": "Incomplete or invalid formula.",
+    "error_unsupported": "This command or character is not supported.",
+    "error_unavailable": "Math editor unavailable. Cancel to continue typing your message."
   }
 }

@@ -19,7 +19,7 @@ marked
   Source:    https://github.com/markedjs/marked
 
 DOMPurify
-  Version:   3.1.6
+  Version:   3.4.17
   License:   Apache-2.0 OR MPL-2.0
   Source:    https://github.com/cure53/DOMPurify
 
@@ -29,9 +29,18 @@ highlight.js
   Source:    https://github.com/highlightjs/highlight.js
 
 KaTeX
-  Version:   0.16.9
+  Version:   0.19.1
   License:   MIT
   Source:    https://github.com/KaTeX/KaTeX
+
+MathLive (including its bundled KaTeX-derived fonts)
+  Version:   0.111.4
+  License:   MIT
+  Source:    https://github.com/arnog/mathlive
+
+Full licenses for these three releases are bundled in static/vendor/licenses/.
+Pinned npm tarball integrity and per-file SHA-256: docs/math-assets.json.
+Upstream advisories and fixed-version registry audit: docs/math-security-audit.json.
 
 GitHub Dark theme for highlight.js
   Source:    https://github.com/highlightjs/highlight.js/blob/main/src/styles/github-dark.css

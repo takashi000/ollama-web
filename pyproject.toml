@@ -61,6 +61,9 @@ ollama_web = [
     "static/vendor/fonts/*.ttf",
     "static/vendor/fonts/*.woff",
     "static/vendor/fonts/*.woff2",
+    "static/vendor/mathlive/*.js",
+    "static/vendor/mathlive/fonts/*.woff2",
+    "static/vendor/licenses/*.txt",
     "templates/*.html",
 ]
 

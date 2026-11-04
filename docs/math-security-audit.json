@@ -1,0 +1,765 @@
+{
+  "mathlive": {
+    "version": "0.111.4",
+    "source": "https://api.github.com/repos/arnog/mathlive/security-advisories?per_page=100",
+    "advisories": [
+      {
+        "ghsa_id": "GHSA-j6jx-5m69-9fcr",
+        "html_url": "https://github.com/arnog/mathlive/security/advisories/GHSA-j6jx-5m69-9fcr",
+        "summary": "XSS via attribute injection in HTML output (\\enclose shadow option, \\htmlData and \\href values)",
+        "severity": "high",
+        "published_at": "2026-10-09T10:07:23Z",
+        "updated_at": "2026-10-09T10:07:23Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "mathlive"
+            },
+            "vulnerable_version_range": "<= 0.111.0",
+            "patched_versions": "0.111.1",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-2qv9-c8pw-j949",
+        "html_url": "https://github.com/arnog/mathlive/security/advisories/GHSA-2qv9-c8pw-j949",
+        "summary": "XSS via unescaped \\enclose notation names in MathML output",
+        "severity": "high",
+        "published_at": "2026-10-09T10:07:24Z",
+        "updated_at": "2026-10-09T10:07:24Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "mathlive"
+            },
+            "vulnerable_version_range": "<= 0.111.0",
+            "patched_versions": "0.111.1",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-fm7p-gw32-828p",
+        "html_url": "https://github.com/arnog/mathlive/security/advisories/GHSA-fm7p-gw32-828p",
+        "summary": "Lack of Escaping of HTML allows for XSS",
+        "severity": "medium",
+        "published_at": "2026-06-09T01:35:48Z",
+        "updated_at": "2026-06-15T23:10:46Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "mathlive"
+            },
+            "vulnerable_version_range": "<= 0.109.2",
+            "patched_versions": "0.110.0",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-qwj6-q94f-8425",
+        "html_url": "https://github.com/arnog/mathlive/security/advisories/GHSA-qwj6-q94f-8425",
+        "summary": "Lack of Escaping of HTML allows for XSS",
+        "severity": "medium",
+        "published_at": "2025-01-18T17:43:04Z",
+        "updated_at": "2025-01-18T17:43:04Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "mathlive"
+            },
+            "vulnerable_version_range": "<= 0.103.0",
+            "patched_versions": "0.104.0",
+            "vulnerable_functions": []
+          }
+        ]
+      }
+    ]
+  },
+  "katex": {
+    "version": "0.19.1",
+    "source": "https://api.github.com/repos/KaTeX/KaTeX/security-advisories?per_page=100",
+    "advisories": [
+      {
+        "ghsa_id": "GHSA-238p-pmpm-9mq7",
+        "html_url": "https://github.com/KaTeX/KaTeX/security/advisories/GHSA-238p-pmpm-9mq7",
+        "summary": "Existing prototype pollution can bypass KaTeX trust restrictions",
+        "severity": "low",
+        "published_at": "2026-09-21T20:00:32Z",
+        "updated_at": "2026-10-01T17:36:51Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "katex"
+            },
+            "vulnerable_version_range": ">= 0.11.0, < 0.18.2",
+            "patched_versions": "0.18.2",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-cg87-wmx4-v546",
+        "html_url": "https://github.com/KaTeX/KaTeX/security/advisories/GHSA-cg87-wmx4-v546",
+        "summary": "\\htmlData does not validate attribute names",
+        "severity": "medium",
+        "published_at": "2025-01-17T21:04:41Z",
+        "updated_at": "2025-01-17T21:04:41Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "katex"
+            },
+            "vulnerable_version_range": ">= 0.12.0, <= 0.16.20",
+            "patched_versions": "0.16.21",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-f98w-7cxr-ff2h",
+        "html_url": "https://github.com/KaTeX/KaTeX/security/advisories/GHSA-f98w-7cxr-ff2h",
+        "summary": "\\includegraphics does not escape filename",
+        "severity": "medium",
+        "published_at": "2024-03-24T22:16:59Z",
+        "updated_at": "2024-03-24T22:17:00Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "katex"
+            },
+            "vulnerable_version_range": ">= 0.11.0, < 0.6.10",
+            "patched_versions": "0.6.10",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-64fm-8hw2-v72w",
+        "html_url": "https://github.com/KaTeX/KaTeX/security/advisories/GHSA-64fm-8hw2-v72w",
+        "summary": "maxExpand bypassed by \\edef",
+        "severity": "medium",
+        "published_at": "2024-03-24T22:15:43Z",
+        "updated_at": "2024-03-24T22:15:43Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "katex"
+            },
+            "vulnerable_version_range": ">= v0.10.0-beta, < 0.16.10",
+            "patched_versions": "0.16.10",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-3wc5-fcw2-2329",
+        "html_url": "https://github.com/KaTeX/KaTeX/security/advisories/GHSA-3wc5-fcw2-2329",
+        "summary": "Missing normalization of the protocol in URLs allows bypassing forbidden protocols",
+        "severity": "medium",
+        "published_at": "2024-03-24T22:18:17Z",
+        "updated_at": "2024-03-24T22:18:17Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "katex"
+            },
+            "vulnerable_version_range": ">= 0.11.0, < 0.16.10",
+            "patched_versions": "0.16.10",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-cvr6-37gx-v8wc",
+        "html_url": "https://github.com/KaTeX/KaTeX/security/advisories/GHSA-cvr6-37gx-v8wc",
+        "summary": "maxExpand bypassed by Unicode sub/superscripts",
+        "severity": "medium",
+        "published_at": "2024-03-24T22:14:37Z",
+        "updated_at": "2024-03-24T22:14:37Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "katex"
+            },
+            "vulnerable_version_range": ">= 0.15.4, < 0.16.10",
+            "patched_versions": "0.16.10",
+            "vulnerable_functions": []
+          }
+        ]
+      }
+    ]
+  },
+  "dompurify": {
+    "version": "3.4.17",
+    "source": "https://api.github.com/repos/cure53/DOMPurify/security-advisories?per_page=100",
+    "advisories": [
+      {
+        "ghsa_id": "GHSA-c6gr-qvv4-5v3f",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-c6gr-qvv4-5v3f",
+        "summary": "SMIL attributeName=href guard is skipped when PARSER_MEDIA_TYPE is application/xhtml+xml",
+        "severity": "low",
+        "published_at": "2026-10-12T12:40:17Z",
+        "updated_at": "2026-10-12T12:40:17Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<= 3.4.16",
+            "patched_versions": "3.4.17",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-mrv2-3pqr-j5jr",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-mrv2-3pqr-j5jr",
+        "summary": "IN_PLACE: hook that removes a parent or sibling leaves the detached subtree's event handlers armed (incomplete fix for GHSA-p98j-92pf-mc4p)",
+        "severity": "low",
+        "published_at": "2026-10-12T12:40:36Z",
+        "updated_at": "2026-10-12T12:40:36Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<= 3.4.16",
+            "patched_versions": "3.4.17",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-cg2g-xh64-v4q7",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-cg2g-xh64-v4q7",
+        "summary": "SAFE_FOR_TEMPLATES bypass: split template expressions survive in attached shadow root content on DOM output modes",
+        "severity": "critical",
+        "published_at": "2026-10-12T12:40:50Z",
+        "updated_at": "2026-10-29T16:09:59Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": ">= 3.4.4, <= 3.4.16",
+            "patched_versions": "3.4.17",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-p98j-92pf-mc4p",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-p98j-92pf-mc4p",
+        "summary": "IN_PLACE: node-removing afterSanitize hook leaves detached subtree event handlers armed, causing DOM XSS",
+        "severity": "low",
+        "published_at": "2026-09-23T15:17:42Z",
+        "updated_at": "2026-09-23T15:17:42Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": ">= 3.4.13, <= 3.4.15",
+            "patched_versions": "3.4.16",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-6688-9rhm-gjv2",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-6688-9rhm-gjv2",
+        "summary": "DOMPurify 3.4.x: IN_PLACE returns a force-removed rawtext root whose text carries attacker markup \u2014 pure HTML reparse executes",
+        "severity": "low",
+        "published_at": "2026-09-23T15:17:45Z",
+        "updated_at": "2026-09-23T15:17:45Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<= 3.4.15",
+            "patched_versions": "3.4.16",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-55q2-fjhq-7xh7",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-55q2-fjhq-7xh7",
+        "summary": "IN_PLACE hook removal leaves a detached subtree executable, causing XSS",
+        "severity": "low",
+        "published_at": "2026-08-03T13:06:40Z",
+        "updated_at": "2026-08-03T13:06:40Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<= 3.4.12",
+            "patched_versions": "3.4.13",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-c2j3-45gr-mqc4",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-c2j3-45gr-mqc4",
+        "summary": "`CUSTOM_ELEMENT_HANDLING` bypasses `afterSanitizeElements` for allowed custom elements.",
+        "severity": "low",
+        "published_at": "2026-07-11T11:36:49Z",
+        "updated_at": "2026-07-11T11:36:49Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "DOMPurify"
+            },
+            "vulnerable_version_range": "<= 3.4.11",
+            "patched_versions": "3.4.12",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-cmwh-pvxp-8882",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-cmwh-pvxp-8882",
+        "summary": "Permanent `ALLOWED_ATTR` pollution via `setConfig()` bypassing the hook clone-guard (incomplete fix of the 3.4.7 hook-pollution patch)",
+        "severity": "low",
+        "published_at": "2026-06-17T10:06:31Z",
+        "updated_at": "2026-06-17T10:06:31Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<= 3.4.10",
+            "patched_versions": "3.4.11",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-vxr8-fq34-vvx9",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-vxr8-fq34-vvx9",
+        "summary": "Trusted Types policy survives `clearConfig()` and can poison later `RETURN_TRUSTED_TYPE` output",
+        "severity": "low",
+        "published_at": "2026-06-10T08:27:15Z",
+        "updated_at": "2026-06-10T08:27:15Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "",
+              "name": ""
+            },
+            "vulnerable_version_range": "3.0.0",
+            "patched_versions": "3.4.9",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-gvmj-g25r-r7wr",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-gvmj-g25r-r7wr",
+        "summary": "SAFE_FOR_TEMPLATES bypass - template expressions survive sanitization inside <template> content when using DOM output modes",
+        "severity": "low",
+        "published_at": "2026-05-29T06:40:47Z",
+        "updated_at": "2026-05-29T06:40:47Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "=3.0.0 <3.4.7",
+            "patched_versions": "3.4.8",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-x4vx-rjvf-j5p4",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-x4vx-rjvf-j5p4",
+        "summary": "`IN_PLACE` mode trusts attacker-controlled `nodeName` on live non-form nodes, allowing script retention and XSS via attacker-supplied DOM objects",
+        "severity": "low",
+        "published_at": "2026-05-27T08:37:29Z",
+        "updated_at": "2026-05-27T08:37:29Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<= 3.4.6",
+            "patched_versions": "3.4.7",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-rp9w-3fw7-7cwq",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-rp9w-3fw7-7cwq",
+        "summary": "DOMPurify IN_PLACE Sanitization Bypass via Attached Shadow Root Inside <template>.content",
+        "severity": "medium",
+        "published_at": "2026-05-27T11:27:24Z",
+        "updated_at": "2026-06-02T22:55:04Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<3.4.6",
+            "patched_versions": "3.4.7",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-76mc-f452-cxcm",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-76mc-f452-cxcm",
+        "summary": "Hook mutation of `data.allowedTags` / `data.allowedAttributes` permanently pollutes `DEFAULT_ALLOWED_TAGS` / `DEFAULT_ALLOWED_ATTR`",
+        "severity": "medium",
+        "published_at": "2026-05-26T16:03:37Z",
+        "updated_at": "2026-05-26T16:03:37Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<= 3.4.5",
+            "patched_versions": "3.4.7",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-hpcv-96wg-7vj8",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-hpcv-96wg-7vj8",
+        "summary": "Cross-realm IN_PLACE sanitization leaves executable markup intact via realm-bound `instanceof` checks",
+        "severity": "medium",
+        "published_at": "2026-05-26T16:03:01Z",
+        "updated_at": "2026-06-01T18:38:39Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<= 3.4.5",
+            "patched_versions": "3.4.6",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-r47g-fvhr-h676",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-r47g-fvhr-h676",
+        "summary": "IN_PLACE mode preserves attributes of a clobbered root element, allowing XSS via attacker-controlled root DOM",
+        "severity": "medium",
+        "published_at": "2026-05-26T16:03:05Z",
+        "updated_at": "2026-06-01T18:44:31Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<= 3.4.5",
+            "patched_versions": "3.4.6",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-87xg-pxx2-7hvx",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-87xg-pxx2-7hvx",
+        "summary": "DOMPurify XSS via `selectedcontent` re-clone",
+        "severity": "high",
+        "published_at": "2026-05-19T09:26:54Z",
+        "updated_at": "2026-05-19T21:16:27Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "3.4.4",
+            "patched_versions": "3.4.5",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-v9jr-rg53-9pgp",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-v9jr-rg53-9pgp",
+        "summary": "Prototype Pollution to XSS Bypass via CUSTOM_ELEMENT_HANDLING Fallback",
+        "severity": "medium",
+        "published_at": "2026-04-20T12:41:20Z",
+        "updated_at": "2026-04-20T12:41:20Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "",
+              "name": "DOMPurify"
+            },
+            "vulnerable_version_range": "3.0.1 through 3.3.3",
+            "patched_versions": "3.0.0 and all 2.x versions, 3.4.0",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-39q2-94rc-95cp",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-39q2-94rc-95cp",
+        "summary": "ADD_TAGS function form bypasses FORBID_TAGS due to short-circuit evaluation",
+        "severity": "medium",
+        "published_at": "2026-04-15T06:56:39Z",
+        "updated_at": "2026-04-15T06:56:39Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<= 3.3.3",
+            "patched_versions": "3.4.0",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-crv5-9vww-q3g8",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-crv5-9vww-q3g8",
+        "summary": "Dompurify SAFE_FOR_TEMPLATES bypass in RETURN_DOM mode",
+        "severity": "medium",
+        "published_at": "2026-04-20T12:41:46Z",
+        "updated_at": "2026-04-20T12:41:46Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "< 3.3.3",
+            "patched_versions": "3.4.0",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-h7mw-gpvr-xq4m",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-h7mw-gpvr-xq4m",
+        "summary": "FORBID_TAGS bypassed by function-based ADD_TAGS predicate (asymmetry with FORBID_ATTR fix)",
+        "severity": "medium",
+        "published_at": "2026-04-20T12:41:58Z",
+        "updated_at": "2026-04-20T12:41:58Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<= 3.2.6",
+            "patched_versions": "3.4.0",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-4w3q-35jp-p934",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-4w3q-35jp-p934",
+        "summary": "DOMPurify IN_PLACE mode fails to sanitize cross-window DOM elements, allowing XSS bypass",
+        "severity": "low",
+        "published_at": "2026-04-01T14:51:16Z",
+        "updated_at": "2026-05-19T11:11:25Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<= 3.3.3",
+            "patched_versions": "3.4.4",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-9p3w-6h5p-cv75",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-9p3w-6h5p-cv75",
+        "summary": "XSS via ADD_ATTR/ADD_TAGS Function Predicate State Leakage Across sanitize() Calls",
+        "severity": "low",
+        "published_at": "2026-04-01T14:51:19Z",
+        "updated_at": "2026-04-01T15:56:52Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<= 3.3.3",
+            "patched_versions": "3.4.0",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-cjmm-f4jc-qw8r",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-cjmm-f4jc-qw8r",
+        "summary": "DOMPurify ADD_ATTR predicate skips URI validation",
+        "severity": "medium",
+        "published_at": "2026-04-01T14:52:23Z",
+        "updated_at": "2026-05-19T11:13:14Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "\u2264 3.3.1",
+            "patched_versions": "3.3.2",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-cj63-jhhr-wcxv",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-cj63-jhhr-wcxv",
+        "summary": "DOMPurify USE_PROFILES prototype pollution allows event handlers",
+        "severity": "medium",
+        "published_at": "2026-04-01T14:52:19Z",
+        "updated_at": "2026-05-19T11:12:53Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "",
+              "name": ""
+            },
+            "vulnerable_version_range": "\u2264 3.3.1",
+            "patched_versions": "3.3.2",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-h8r8-wccr-v5f2",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-h8r8-wccr-v5f2",
+        "summary": "DOMPurify mXSS via Re-Contextualization ",
+        "severity": "medium",
+        "published_at": "2026-03-25T14:23:03Z",
+        "updated_at": "2026-03-25T16:05:28Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "3.3.1",
+            "patched_versions": "3.3.2",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-p3vf-v8qc-cwcr",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-p3vf-v8qc-cwcr",
+        "summary": "Tampering by prototype polution",
+        "severity": "critical",
+        "published_at": "2024-10-31T08:14:39Z",
+        "updated_at": "2024-10-31T08:14:39Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "< 2.4.2",
+            "patched_versions": "2.4.2",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-gx9m-whjm-85jf",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-gx9m-whjm-85jf",
+        "summary": "nesting-based mXSS ",
+        "severity": "critical",
+        "published_at": "2024-10-11T10:38:29Z",
+        "updated_at": "2024-10-11T14:12:06Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<2.5.0",
+            "patched_versions": "2.5.0",
+            "vulnerable_functions": []
+          },
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<3.1.3",
+            "patched_versions": "3.1.3",
+            "vulnerable_functions": []
+          }
+        ]
+      },
+      {
+        "ghsa_id": "GHSA-mmhx-hmjr-r674",
+        "html_url": "https://github.com/cure53/DOMPurify/security/advisories/GHSA-mmhx-hmjr-r674",
+        "summary": "Tampering by prototype polution",
+        "severity": "high",
+        "published_at": "2024-09-16T16:58:33Z",
+        "updated_at": "2024-09-16T18:14:34Z",
+        "vulnerabilities": [
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<2.5.4",
+            "patched_versions": "2.5.4",
+            "vulnerable_functions": []
+          },
+          {
+            "package": {
+              "ecosystem": "npm",
+              "name": "dompurify"
+            },
+            "vulnerable_version_range": "<3.1.3",
+            "patched_versions": "3.1.3",
+            "vulnerable_functions": []
+          }
+        ]
+      }
+    ]
+  },
+  "registry_audit": {
+    "source": "https://registry.npmjs.org/-/npm/v1/security/advisories/bulk",
+    "result": {}
+  },
+  "audit_date": "2026-11-04"
+}

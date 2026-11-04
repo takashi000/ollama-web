@@ -161,5 +161,25 @@
       "tool_total_limit": "情報の取得量が以前の設定の上限に達しました。"
     },
     "usage_title": "コンテキスト使用率"
+  },
+  "math": {
+    "previous": "左へ移動",
+    "next": "右へ移動",
+    "delete": "削除",
+    "title": "数式エディタ",
+    "help": "物理キーボードまたは数式キーボードで編集します。Enterでは送信しません。LaTeXは最大2048文字です。",
+    "field": "数式",
+    "format": "表示形式",
+    "inline": "文中",
+    "block": "独立した行",
+    "preview": "数式プレビュー",
+    "keyboard": "数式キーボード",
+    "cancel": "キャンセル",
+    "insert": "挿入",
+    "error_empty": "数式を入力してください。",
+    "error_limit": "数式の文字数または入れ子の上限を超えています。",
+    "error_invalid": "未完成または不正な数式です。",
+    "error_unsupported": "このコマンドまたは文字には対応していません。",
+    "error_unavailable": "数式エディタを利用できません。キャンセルすると本文入力を続けられます。"
   }
 }

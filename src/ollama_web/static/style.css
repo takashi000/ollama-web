@@ -598,6 +598,52 @@ form#input-form {
   align-items: stretch;
 }
 
+#math-editor-btn {
+  order: 1;
+  flex: 0 0 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 20px;
+}
+.input-row .attach-btn { order: 0; }
+.input-row textarea#input { order: 2; }
+.input-row button#send-btn { order: 3; }
+.input-row #cancel-btn { order: 4; }
+#math-editor-dialog {
+  width: min(720px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  box-sizing: border-box;
+}
+#math-editor-dialog::backdrop { background: #0009; }
+#math-editor-dialog h2 { font-size: 20px; margin: 0 0 8px; }
+#math-editor-help { color: var(--muted); font-size: 14px; }
+#math-editor-load-status { margin: 4px 16px; color: var(--muted); font-size: 14px; }
+#math-field-host, #math-preview { min-width: 0; max-width: 100%; overflow-x: auto; }
+#math-field { display: block; min-height: 56px; width: 100%; box-sizing: border-box; font-size: 24px; }
+#math-field::part(menu-toggle), #math-field::part(virtual-keyboard-toggle) { display: none; }
+#math-preview { min-height: 48px; max-height: 120px; padding: 8px 0; white-space: nowrap; overflow: auto; }
+#math-editor-status { min-height: 1.5em; color: var(--muted); }
+.math-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.math-actions button, #math-display { min-height: 44px; }
+.math-format-label { display: inline-block; margin: 8px 4px 0 0; }
+#math-keyboard-container { position: relative; width: 100%; --keycap-height: 44px; --keycap-width: min(80px, 16.6666cqw); --keycap-gap: 4px; --keycap-font-size: 18px; }
+#math-keyboard-container .ML__keyboard { position: relative; bottom: auto; width: 100%; height: var(--_keyboard-height); }
+.message .math-inline { max-width: 100%; overflow-x: auto; vertical-align: middle; }
+@media (max-width: 768px) {
+  #math-editor-dialog { margin: auto auto 0; width: 100%; max-width: 100%; max-height: 95dvh; border-radius: 12px 12px 0 0; padding: 12px; }
+  form#input-form { padding: 8px; }
+  .input-row .attach-btn { width: 44px; min-width: 44px; }
+  .input-row #math-editor-btn { order: 1; }
+  .input-row button#send-btn, .input-row #cancel-btn { padding: 0 8px; min-width: 44px; }
+}
+
 .attach-btn {
   display: flex;
   align-items: center;

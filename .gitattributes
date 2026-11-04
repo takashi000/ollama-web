@@ -1,0 +1,2 @@
+# Vendored release bytes must match the recorded hashes on every platform.
+src/ollama_web/static/vendor/** -text

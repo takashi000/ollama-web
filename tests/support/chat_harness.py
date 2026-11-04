@@ -67,6 +67,7 @@ class Harness:
         self.entered = threading.Event()
         self.release = threading.Event()
         self.requests = []
+        self.response = "done"
         self.marker = self.directory / "mcp-events.jsonl"
         harness = self
 
@@ -81,7 +82,7 @@ class Harness:
                     self.end_headers()
                     self.wfile.write(json.dumps(value).encode())
                     self.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                except BrokenPipeError, ConnectionResetError, ConnectionAbortedError:
                     pass
 
             def do_GET(self):
@@ -138,7 +139,10 @@ class Harness:
                 elif request_mode == "empty":
                     self.answer({"message": {"role": "assistant", "content": ""}, "done": True})
                 else:
-                    response = {"message": {"role": "assistant", "content": "done"}, "done": True}
+                    response = {
+                        "message": {"role": "assistant", "content": harness.response},
+                        "done": True,
+                    }
                     if request_mode == "budget":
                         response.update(prompt_eval_count=200, eval_count=5)
                     self.answer(response)
@@ -243,7 +247,7 @@ class Harness:
             return []
         try:
             return [json.loads(line) for line in self.marker.read_text().splitlines()]
-        except (OSError, json.JSONDecodeError):
+        except OSError, json.JSONDecodeError:
             # WSL's mounted Windows filesystem may expose an in-flight append.
             return []
 
