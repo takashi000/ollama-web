@@ -272,7 +272,12 @@ Set `OLLAMA_WEB_LIVE_MODEL` to an installed model to include live Ollama tests.
 
 Click **ƒx** to the left of the message input. Use a physical keyboard or the
 **Math keyboard** to edit fractions, powers, subscripts, roots, Greek letters,
-integrals and sums. Choose **Inline** or **Separate line**, check the KaTeX preview,
+integrals and sums. **Keyboard** switches between 13 pages: frequently used keys,
+lowercase/uppercase English and Greek letters, comparisons, functions, calculus,
+sets, logic, geometry, statistics and brackets. You can enter variables entirely
+with touch keys. The **123 / abc / ABC / αβ** buttons switch common keyboards with
+one tap. Every page includes cursor movement, deletion, next placeholder,
+undo and redo. Choose **Inline** or **Separate line**, check the KaTeX preview,
 then **Insert**. The formula replaces the selection captured when opening the editor;
 otherwise it is inserted at the cursor. Escape or **Cancel** keeps the draft.
 Enter never sends a message from the editor. The message input remains plain text:

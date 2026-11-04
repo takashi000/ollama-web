@@ -45,7 +45,7 @@ window.configureMathLive = function () {
   }
   mf.addEventListener("mount", () => {
     mf.inlineShortcuts = {};
-    mf.macros = macros;
+    mf.macros = { ...mf.macros, ...macros };
   });
   return mf;
 };

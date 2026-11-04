@@ -98,6 +98,11 @@
       <button type="button" id="math-editor-cancel">{{ t('math.cancel') }}</button>
       <button type="button" id="math-editor-insert" disabled>{{ t('math.insert') }}</button>
     </div>
+    <div class="math-keyboard-controls">
+      <label for="math-keyboard-category">{{ t('math.category') }}</label>
+      <select id="math-keyboard-category" disabled></select>
+    </div>
+    <div id="math-keyboard-shortcuts" role="group" aria-label="{{ t('math.quick_categories') }}"></div>
     <div id="math-keyboard-container"></div>
   </dialog>
 
@@ -259,6 +264,7 @@
   <script src="{{ url_for('static', path='app.js') }}"></script>
   <script src="{{ url_for('static', path='vendor/mathlive/mathlive.min.js') }}"></script>
   <script src="{{ url_for('static', path='mathlive-config.js') }}"></script>
+  <script src="{{ url_for('static', path='math-keyboard.js') }}"></script>
   <script src="{{ url_for('static', path='math-editor.js') }}"></script>
 </body>
 </html>

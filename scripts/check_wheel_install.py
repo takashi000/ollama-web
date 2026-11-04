@@ -22,6 +22,7 @@ _ASSETS = [
     "ollama_web/static/math-policy.js",
     "ollama_web/static/mathlive-config.js",
     "ollama_web/static/math-editor.js",
+    "ollama_web/static/math-keyboard.js",
     "ollama_web/static/vendor/purify.min.js",
     "ollama_web/i18n/messages/ja.json",
     "ollama_web/i18n/messages/en.json",

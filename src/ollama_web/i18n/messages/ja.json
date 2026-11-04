@@ -163,6 +163,27 @@
     "usage_title": "コンテキスト使用率"
   },
   "math": {
+    "category": "キーの種類",
+    "quick_categories": "よく使うキーボードへの切替",
+    "space": "空白",
+    "next_slot": "次の入力枠へ",
+    "undo": "元に戻す",
+    "redo": "やり直す",
+    "categories": {
+      "basic": "よく使うもの",
+      "lowercase": "abc — 英小文字",
+      "uppercase": "ABC — 英大文字",
+      "greek": "ギリシャ小文字",
+      "greek_uppercase": "ギリシャ大文字",
+      "relations": "比較・演算",
+      "functions": "関数・累乗・根号",
+      "calculus": "微積分・極限",
+      "sets": "集合・数の種類",
+      "logic": "論理・矢印",
+      "geometry": "幾何・ベクトル",
+      "statistics": "確率・統計",
+      "brackets": "括弧・装飾"
+    },
     "previous": "左へ移動",
     "next": "右へ移動",
     "delete": "削除",

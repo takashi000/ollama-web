@@ -8,7 +8,9 @@
   const insert = document.getElementById("math-editor-insert");
   const display = document.getElementById("math-display");
   const keyboardButton = document.getElementById("math-keyboard-toggle");
+  const categorySelect = document.getElementById("math-keyboard-category");
   let field, snapshot, timer, failure = false;
+  let updateKeyboard = () => {};
   function focusField() {
     field.focus();
     // MathLive 0.111.4 can retain its internal focus flag across native dialog
@@ -48,7 +50,7 @@
     if (dialog.open && e.key === "Tab") {
       e.preventDefault();
       e.stopImmediatePropagation();
-      const controls = [...dialog.querySelectorAll("math-field, select, button:not(:disabled)")];
+      const controls = [...dialog.querySelectorAll("math-field, select:not(:disabled), button:not(:disabled)")];
       const index = controls.indexOf(document.activeElement);
       const target = controls[(index + (e.shiftKey ? -1 : 1) + controls.length) % controls.length];
       if (target === field) focusField();
@@ -64,24 +66,56 @@
     const kb = window.mathVirtualKeyboard;
     kb.container = document.getElementById("math-keyboard-container");
     kb.editToolbar = "none";
-    const key = (label, latex) => ({ label, insert: latex, variants: [] });
-    kb.layouts = [{ label: "ƒx", displayEditToolbar: false, rows: [
-      ["7", "8", "9", "+", "-", key("×", "\\times")],
-      ["4", "5", "6", "x", "y", key("÷", "\\div")],
-      ["1", "2", "3", "(", ")", key("√", "\\sqrt{#0}")],
-      ["0", ".", "=", key("a/b", "\\frac{#@}{#?}"), key("x²", "#0^{#?}"), key("xᵢ", "#0_{#?}")],
-      [key("α", "\\alpha"), key("π", "\\pi"), key("∫", "\\int_{#?}^{#?}"), key("Σ", "\\sum_{#?}^{#?}")],
-      [
+    function selectCategory() {
+      const category = MathKeyboard.categories.find((item) => item.id === categorySelect.value);
+      const rows = [];
+      for (let index = 0; index < category.keys.length; index += 6) rows.push(category.keys.slice(index, index + 6));
+      rows.push([
         { label: "←", tooltip: t("math.previous"), command: "moveToPreviousChar" },
         { label: "→", tooltip: t("math.next"), command: "moveToNextChar" },
         { label: "⌫", tooltip: t("math.delete"), command: "deleteBackward" },
-      ],
-    ] }];
+        { label: "⇥", tooltip: t("math.next_slot"), command: "moveToNextPlaceholder" },
+        { label: "↶", tooltip: t("math.undo"), command: "undo" },
+        { label: "↷", tooltip: t("math.redo"), command: "redo" },
+      ]);
+      kb.layouts = [{ label: t(`math.categories.${category.id}`), displayEditToolbar: false, rows }];
+      for (const shortcut of document.querySelectorAll("#math-keyboard-shortcuts button")) {
+        shortcut.setAttribute("aria-pressed", String(shortcut.dataset.category === category.id));
+      }
+    }
+    for (const category of MathKeyboard.categories) {
+      const option = document.createElement("option");
+      option.value = category.id;
+      option.textContent = t(`math.categories.${category.id}`);
+      categorySelect.append(option);
+    }
+    for (const [id, label] of [["basic", "123"], ["lowercase", "abc"], ["uppercase", "ABC"], ["greek", "αβ"]]) {
+      const shortcut = document.createElement("button");
+      shortcut.type = "button";
+      shortcut.textContent = label;
+      shortcut.dataset.category = id;
+      shortcut.setAttribute("aria-label", t(`math.categories.${id}`));
+      shortcut.addEventListener("click", () => {
+        categorySelect.value = id;
+        categorySelect.dispatchEvent(new Event("change"));
+      });
+      document.getElementById("math-keyboard-shortcuts").append(shortcut);
+    }
+    categorySelect.disabled = false;
+    updateKeyboard = selectCategory;
+    categorySelect.addEventListener("change", () => {
+      selectCategory();
+      focusField();
+      kb.show();
+      keyboardButton.setAttribute("aria-pressed", "true");
+    });
+    selectCategory();
     kb.addEventListener("virtual-keyboard-toggle", () => {
       keyboardButton.setAttribute("aria-pressed", String(kb.visible));
     });
   }
   function initialize() {
+    if (!window.MathKeyboard) throw new Error("math keyboard unavailable");
     field = configureMathLive();
     field.id = "math-field";
     field.setAttribute("aria-label", t("math.field"));
@@ -106,7 +140,7 @@
       if (e.inputType?.startsWith("delete") || e.inputType?.startsWith("history")) return;
       // MathLive sends trusted palette templates before substituting selection
       // and placeholders. Clipboard text has already passed the stricter gate.
-      const code = e.data ? MathPolicy.check(e.data.replace(/#(?:0|@|\?)/g, "1")) : null;
+      const code = e.data ? MathPolicy.check(e.data.replace(/#(?:0|@|\?)/g, "1").replace(/^%$/, "\\%")) : null;
       if (code === "unsupported" || code === "limit" || field.value.length + (e.data?.length || 1) > MathPolicy.maxLength) {
         e.preventDefault();
         report(code || "limit");
@@ -129,6 +163,8 @@
     dialog.showModal();
     try {
       if (!field) initialize();
+      categorySelect.value = "basic";
+      updateKeyboard();
       field.value = "";
       refresh();
       focusField();

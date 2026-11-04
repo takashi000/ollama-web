@@ -633,6 +633,13 @@ form#input-form {
 .math-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .math-actions button, #math-display { min-height: 44px; }
 .math-format-label { display: inline-block; margin: 8px 4px 0 0; }
+.math-keyboard-controls { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.math-keyboard-controls label { flex-shrink: 0; }
+#math-keyboard-category { min-height: 44px; min-width: 0; flex: 1; max-width: 100%; }
+#math-keyboard-shortcuts { display: flex; gap: 6px; margin-bottom: 8px; }
+#math-keyboard-shortcuts button { flex: 1; min-height: 44px; min-width: 44px; }
+#math-keyboard-shortcuts button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+#math-keyboard-container .math-key-label { font-family: system-ui, "Segoe UI Symbol", sans-serif; }
 #math-keyboard-container { position: relative; width: 100%; --keycap-height: 44px; --keycap-width: min(80px, 16.6666cqw); --keycap-gap: 4px; --keycap-font-size: 18px; }
 #math-keyboard-container .ML__keyboard { position: relative; bottom: auto; width: 100%; height: var(--_keyboard-height); }
 .message .math-inline { max-width: 100%; overflow-x: auto; vertical-align: middle; }

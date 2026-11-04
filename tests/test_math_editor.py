@@ -243,6 +243,7 @@ def test_security_limits_network_and_state(tmp_path, browser_page):
         "math-editor.js",
         "mathlive-config.js",
         "math-policy.js",
+        "math-keyboard.js",
     ],
 )
 def test_failed_assets_keep_chat_available(tmp_path, browser_page, asset):
@@ -358,3 +359,183 @@ def test_touch_emulation_cursor_and_templates(tmp_path, browser_page):
         assert page.locator("#math-field").evaluate("e => e.value") == "x+1"
         page.locator("#math-editor-cancel").tap()
         context.close()
+
+
+def test_all_keyboard_symbols_roundtrip(tmp_path, browser_page):
+    """Every offered key must survive MathLive serialization and safe KaTeX rendering."""
+    page = browser_page
+    with running_app(tmp_path / "symbols", mode="normal") as app:
+        login(page, app)
+        page.locator("#math-editor-btn").click()
+        results = page.evaluate(r"""() => {
+          const field = document.querySelector('#math-field');
+          const errors = [];
+          let count = 0;
+          for (const category of MathKeyboard.categories) {
+            for (const key of category.keys) {
+              count++;
+              const sample = key.insert.replace(/#(?:0|@|\?)/g, 'x');
+              const rawError = MathPolicy.render(sample, document.createElement('div'));
+              field.value = sample;
+              const value = field.getValue('latex');
+              const outputError = MathPolicy.render(value, document.createElement('div'));
+              if (rawError || outputError || field.errors.length) {
+                errors.push({category:category.id,label:key.label,sample,value,
+                  rawError,outputError,parseErrors:field.errors});
+              }
+            }
+          }
+          return {count,errors};
+        }""")
+        assert results["count"] >= 300
+        import json
+
+        assert not results["errors"], json.dumps(results["errors"], ensure_ascii=True)
+
+
+@pytest.mark.parametrize("language", ["ja", "en"])
+def test_category_layouts_and_safe_input(tmp_path, browser_page, language):
+    from playwright.sync_api import expect
+
+    page = browser_page
+    with running_app(tmp_path / "categories", mode="normal") as app:
+        config = app.client.get("/api/settings").json()
+        config["ui"]["language"] = language
+        app.client.put("/api/settings", headers=app.headers, json=config).raise_for_status()
+        urls, violations, failures = [], [], []
+        page.on("request", lambda r: urls.append(r.url))
+        page.on("requestfailed", lambda r: failures.append(r.url))
+        page.expose_function("captureCSP", lambda v: violations.append(v))
+        page.add_init_script(
+            "document.addEventListener('securitypolicyviolation', "
+            "e => window.captureCSP(e.violatedDirective))"
+        )
+        page.route(
+            "**/*",
+            lambda r: r.continue_() if r.request.url.startswith(app.url + "/") else r.abort(),
+        )
+        login(page, app)
+        page.locator("#math-editor-btn").click()
+        category = page.locator("#math-keyboard-category")
+        ids = category.locator("option").evaluate_all("els => els.map(e => e.value)")
+        assert len(ids) == 13
+        assert page.evaluate("MathfieldElement.locale") == language
+        for width in [320, 390, 768, 1280]:
+            page.set_viewport_size({"width": width, "height": 900})
+            set_formula(page, "a+b")
+            page.locator("#math-field").evaluate("e => { e.position = 1; }")
+            for name in ids:
+                category.select_option(name)
+                assert page.locator("#math-field").evaluate("e => e.value") == "a+b"
+                assert page.locator("#math-field").evaluate("e => e.position") == 1
+                expect(page.locator("#math-editor-insert")).to_be_enabled()
+                expected = page.evaluate(
+                    "id => MathKeyboard.categories.find(c => c.id === id).keys.length + 6", name
+                )
+                expect(page.locator("#math-keyboard-container .MLK__keycap:visible")).to_have_count(
+                    expected
+                )
+                bounds = page.locator("#math-keyboard-container .MLK__keycap:visible").evaluate_all(
+                    "els => els.map(e => {const r=e.getBoundingClientRect();"
+                    "return {x:r.x,y:r.y,width:r.width,height:r.height}})"
+                )
+                assert bounds
+                for box in bounds:
+                    assert box["width"] >= 44, (name, width, box)
+                    assert box["height"] >= 44, (name, width, box)
+                    assert box["x"] >= 0 and box["x"] + box["width"] <= width + 1
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                if name in ["basic", "lowercase", "greek", "functions"]:
+                    page.screenshot(path=str(tmp_path / f"{language}-{width}-{name}.png"))
+        for latex in [
+            "x<a",
+            "a>b",
+            "x<y>z",
+            r"10\%",
+            r"\{x\}",
+            r"\binom{n}{k}",
+            r"\forall x\in\mathbb{R}",
+        ]:
+            assert (
+                page.evaluate("s => MathPolicy.render(s,document.createElement('div'))", latex)
+                is None
+            )
+        for latex in [
+            r"\href{https://evil.example}{x}",
+            r"\htmlStyle{color:red}{x}",
+            r"\def\a{\a}\a",
+            r"\includegraphics{https://evil.example/x}",
+            "<img src=https://evil.example/x onerror=alert(1)>",
+            r"\begin{matrix}a&b\end{matrix}",
+            "10%comment",
+            "x" * 2049,
+        ]:
+            assert page.evaluate("s => MathPolicy.check(s)", latex)
+        assert not failures
+        assert not violations
+        assert all(url.startswith(app.url + "/") for url in urls)
+
+
+def test_touch_letters_symbols_and_template_navigation(tmp_path, browser_page):
+    """Build a complete formula with touch keys, without an OS keyboard."""
+    from playwright.sync_api import expect
+
+    with running_app(tmp_path / "touch-categories", mode="normal") as app:
+        context = browser_page.context.browser.new_context(
+            has_touch=True, is_mobile=True, viewport={"width": 390, "height": 844}
+        )
+        try:
+            page = context.new_page()
+            login(page, app)
+            page.locator("#input").fill("before after")
+            page.locator("#input").evaluate("e => e.setSelectionRange(7,7)")
+            page.locator("#math-editor-btn").tap()
+            category = page.locator("#math-keyboard-category")
+            keys = page.locator("#math-keyboard-container .MLK__keycap")
+
+            def tap(group, label):
+                if group in ["basic", "lowercase", "uppercase", "greek"]:
+                    page.locator(f'#math-keyboard-shortcuts [data-category="{group}"]').tap()
+                else:
+                    category.select_option(group)
+                keys.filter(has=page.get_by_text(label, exact=True)).first.tap()
+
+            # Letters at the beginning, middle and end of both alphabet pages.
+            for letter in "afmz":
+                tap("lowercase", letter)
+            for letter in "AFMZ":
+                tap("uppercase", letter)
+            assert page.locator("#math-field").evaluate("e => e.value") == "afmzAFMZ"
+            page.locator("#math-editor-cancel").tap()
+            page.locator("#math-editor-btn").tap()
+            tap("lowercase", "a")
+            tap("basic", "+")
+            tap("uppercase", "B")
+            tap("basic", "≤")
+            tap("basic", "1")
+            tap("basic", "0")
+            tap("relations", "%")
+            expect(page.locator("#math-editor-insert")).to_be_enabled()
+            original = page.locator("#math-field").evaluate("e => e.value")
+            tap("greek", "↶")
+            assert page.locator("#math-field").evaluate("e => e.value") != original
+            tap("uppercase", "↷")
+            assert page.locator("#math-field").evaluate("e => e.value") == original
+            page.locator("#math-editor-insert").tap()
+            value = page.locator("#input").input_value()
+            assert value.startswith("before $a+B") and value.endswith("$after")
+            assert r"\%" in value
+            page.locator("#send-btn").tap()
+            expect(page.locator(".message.user .katex")).to_have_count(1)
+            expect(page.locator("#cancel-btn")).to_be_disabled()
+            page.locator("#math-editor-btn").tap()
+            tap("statistics", "P(A|B)")
+            tap("uppercase", "A")
+            tap("uppercase", "⇥")
+            tap("uppercase", "B")
+            expect(page.locator("#math-editor-insert")).to_be_enabled()
+            latex = page.locator("#math-field").evaluate("e => e.value")
+            assert "A" in latex and "B" in latex and r"\mid" in latex
+            page.locator("#math-editor-cancel").tap()
+        finally:
+            context.close()

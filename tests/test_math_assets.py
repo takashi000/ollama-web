@@ -26,5 +26,5 @@ def test_vendored_math_integrity_and_serving(tmp_path, monkeypatch):
                 response = client.get("/" + relative)
                 assert response.status_code == 200, path
                 assert response.content == data, path
-        for path in ["math-editor.js", "math-policy.js", "mathlive-config.js"]:
+        for path in ["math-editor.js", "math-policy.js", "mathlive-config.js", "math-keyboard.js"]:
             assert client.get(f"/static/{path}").status_code == 200

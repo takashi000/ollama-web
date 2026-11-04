@@ -24,7 +24,7 @@ const TOOLS = window.TOOLS || [];
 // This listener is installed before the optional editor scripts load.
 window.addEventListener("error", (event) => {
   const source = event.target;
-  if (source instanceof HTMLScriptElement && /(?:mathlive\.min|mathlive-config|math-editor)\.js(?:\?|$)/.test(source.src)) {
+  if (source instanceof HTMLScriptElement && /(?:mathlive\.min|mathlive-config|math-editor|math-keyboard)\.js(?:\?|$)/.test(source.src)) {
     const status = document.getElementById("math-editor-load-status");
     status.textContent = t("math.error_unavailable");
     status.hidden = false;

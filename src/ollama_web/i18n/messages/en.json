@@ -163,6 +163,27 @@
     "usage_title": "Context usage"
   },
   "math": {
+    "category": "Keyboard",
+    "quick_categories": "Frequently used keyboards",
+    "space": "Space",
+    "next_slot": "Next placeholder",
+    "undo": "Undo",
+    "redo": "Redo",
+    "categories": {
+      "basic": "Frequently used",
+      "lowercase": "abc — lowercase",
+      "uppercase": "ABC — uppercase",
+      "greek": "Greek — lowercase",
+      "greek_uppercase": "Greek — uppercase",
+      "relations": "Comparison and arithmetic",
+      "functions": "Functions and powers",
+      "calculus": "Calculus and limits",
+      "sets": "Sets and number systems",
+      "logic": "Logic and arrows",
+      "geometry": "Geometry and vectors",
+      "statistics": "Probability and statistics",
+      "brackets": "Brackets and accents"
+    },
     "previous": "Move left",
     "next": "Move right",
     "delete": "Delete",
