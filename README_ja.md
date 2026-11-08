@@ -287,6 +287,13 @@ Escまたは **キャンセル** で本文を変更せず閉じます。エデ�
 安全設定・テスト手順・iOS Safari／Android Chrome実機の未確認事項は
 [設計・検証記録](docs/matheditor.md)に記載しています。
 
+## Windows の接続終了エラー
+
+対象の CPython 3.14 では、接続終了時の `WinError 10054` によって後始末が
+中断されないよう、起動時に限定的な互換処理を適用します。
+適用条件・起動ログ・検証方法・撤去条件は
+[Windows asyncio の互換処理](docs/windows-asyncio.md)を参照してください。
+
 ## License
 
 SPDX-License-Identifier: MIT

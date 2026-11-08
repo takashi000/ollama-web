@@ -26,6 +26,7 @@ from .routes import pages as pages_route
 from .routes import sessions as sessions_route
 from .routes import settings_route
 from .sessions import SessionStore
+from .windows_asyncio import install_proactor_cleanup_guard
 
 
 class NoCacheStaticFiles(StaticFiles):
@@ -58,6 +59,7 @@ async def _lifespan(app: Starlette) -> AsyncIterator[None]:
     logger.setLevel(logging.INFO)
     logger.addHandler(handler)
     try:
+        install_proactor_cleanup_guard()
         yield
     finally:
         logger.removeHandler(handler)

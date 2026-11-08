@@ -51,6 +51,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 ollama_web = [
+    "PYTHON-LICENSE.txt",
     "i18n/messages/*.json",
     "prompts/*.json",
     "static/*.css",

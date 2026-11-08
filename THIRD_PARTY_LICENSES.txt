@@ -9,6 +9,13 @@ For the full license text of each dependency, please see the package's own
 source distribution or official repository.  This summary is provided for
 attribution and compliance purposes only.
 
+CPython Proactor cleanup compatibility (src/ollama_web/windows_asyncio.py)
+  Copyright (c) 2001 Python Software Foundation; All Rights Reserved.
+  License: PSF-2.0 (full text: src/ollama_web/PYTHON-LICENSE.txt)
+  Source: https://github.com/python/cpython/pull/161392
+  Changes: isolated shutdown ConnectionError guard, runtime compatibility checks,
+           and application-startup integration. See docs/windows-asyncio.md.
+
 ------------------------------------------------------------------------------
 1. Bundled Frontend Libraries (src/ollama_web/static/vendor/)
 ------------------------------------------------------------------------------

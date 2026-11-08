@@ -17,6 +17,8 @@ from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 
 _ASSETS = [
+    "ollama_web/windows_asyncio.py",
+    "ollama_web/PYTHON-LICENSE.txt",
     "ollama_web/templates/index.html",
     "ollama_web/static/app.js",
     "ollama_web/static/math-policy.js",
@@ -64,6 +66,7 @@ def check_archives(wheel: Path) -> None:
         assert all(
             any(name.endswith(f"/{path}") for name in names)
             for path in [
+                "docs/windows-asyncio.md",
                 "docs/matheditor.md",
                 "docs/math-assets.json",
                 "docs/math-security-audit.json",
