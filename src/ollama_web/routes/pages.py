@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 
+import anyio
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.templating import Jinja2Templates
 
 from ollama_web import llm
 from ollama_web.i18n import get_messages, t
+from ollama_web.ollama_connection import connection_from_request, use_connection
 from ollama_web.settings_store import load_app_settings
 
 _TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
@@ -26,9 +29,13 @@ def _page_i18n(request: Request) -> tuple[str, dict[str, object]]:
 
 async def index(request: Request) -> Response:
     """Render the chat page with the available model list."""
-    host = request.app.state.settings.ollama_host
-    models = llm.list_models(host=host)
-    default_model = request.app.state.settings.default_model
+    runtime = request.app.state.settings
+    connection = connection_from_request(
+        request, load_app_settings(runtime.data_dir, runtime.language)
+    )
+    with use_connection(connection):
+        models = await anyio.to_thread.run_sync(partial(llm.list_models, host=connection.host))
+    default_model = runtime.default_model
     language, messages = _page_i18n(request)
     return templates.TemplateResponse(
         request,

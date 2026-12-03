@@ -273,8 +273,8 @@ def test_old_settings_preserve_options_when_budget_is_missing(tmp_path):
         },
     }
     saved = save_app_settings(tmp_path, old)
-    assert saved["tools"] == DEFAULT_TOOL_SETTINGS
-    assert saved["ollama"] == old["ollama"]
+    assert saved["tools"]["context_usage_limit"] == DEFAULT_TOOL_SETTINGS["context_usage_limit"]
+    assert saved["ollama"] == {"endpoint": "", **old["ollama"]}
     assert load_app_settings(tmp_path) == saved
 
 
@@ -298,12 +298,12 @@ def test_old_four_ratio_settings_migrate_without_resetting_ollama(tmp_path, rese
     path = tmp_path / "settings.json"
     path.write_text(json.dumps(old), encoding="utf-8")
     loaded = load_app_settings(tmp_path)
-    assert loaded["ollama"] == old["ollama"]
-    assert loaded["tools"] == {"context_usage_limit": expected}
+    assert loaded["ollama"] == {"endpoint": "", **old["ollama"]}
+    assert loaded["tools"]["context_usage_limit"] == expected
     assert "tool_budget" not in loaded
     assert json.loads(path.read_text(encoding="utf-8")) == old
     saved = save_app_settings(tmp_path, loaded)
-    assert saved["tools"] == {"context_usage_limit": expected}
+    assert saved["tools"] == loaded["tools"]
     assert "tool_budget" not in json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -317,7 +317,7 @@ def test_new_tool_settings_take_precedence_over_legacy_settings(tmp_path):
         "tools": {"context_usage_limit": 0.75},
         "tool_budget": {"response_reserve_ratio": 0.4},
     }
-    assert save_app_settings(tmp_path, value)["tools"] == {"context_usage_limit": 0.75}
+    assert save_app_settings(tmp_path, value)["tools"]["context_usage_limit"] == 0.75
 
 
 def test_model_metadata_failure_uses_request_capacity():

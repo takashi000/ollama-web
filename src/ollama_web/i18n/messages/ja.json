@@ -119,6 +119,15 @@
       "reload_notice": "保存後、変更を反映するためページを再読み込みします。"
     },
     "ollama": {
+      "endpoint": "Ollamaの接続先",
+      "endpoint_help": "空欄の場合は OLLAMA_HOST または既定のローカル接続を使います。クラウド直結では会話と対応する添付データをOllamaへ送信します。",
+      "api_key": "Ollama APIキー",
+      "api_key_help": "検索・フェッチ・クラウド直結で共用します。画面で登録したキーは再起動まで有効です。継続利用には起動環境の OLLAMA_API_KEY を設定してください。",
+      "api_key_register": "キーを登録",
+      "api_key_remove": "画面登録を解除",
+      "api_key_runtime": "画面から登録済み",
+      "api_key_environment": "環境変数から設定済み",
+      "api_key_unset": "未設定",
       "title": "Ollama設定",
       "description": "システムプロンプトと生成Optionsを変更します。",
       "system_prompt": "システムプロンプト",
@@ -135,6 +144,9 @@
       "stop_placeholder": "入力例（1行に1件）:\n<|eot_id|>\n<|end_of_text|>"
     },
     "messages": {
+      "key_required": "Ollama APIキーを入力してください。",
+      "key_failed": "Ollama APIキーの設定を取得または更新できませんでした。",
+      "models_failed": "設定は保存されました。Ollamaのモデル一覧を取得できませんでした。",
       "load_failed": "設定の読み込みに失敗しました。",
       "save_failed": "設定の保存に失敗しました: {error}",
       "saved": "設定を保存しました。",
@@ -142,6 +154,10 @@
       "invalid_number": "数値を入力してください。"
     },
     "tools": {
+      "ollama_web_search": "Ollama Web検索を使う",
+      "web_search_help": "オンにすると検索語をOllamaに送信します。オフでは既存のDDGS検索を使います。",
+      "ollama_web_fetch": "Ollama Webフェッチを使う",
+      "web_fetch_help": "オンにすると公開ページのURLをOllamaに送信します。オフでは既存のスクレイピングを使います。",
       "title": "ツール設定",
       "description": "検索や資料の追加取得を止める目安を調整します。",
       "context_usage_limit": "ツール取得の停止ライン",

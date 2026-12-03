@@ -89,6 +89,7 @@ ollama-web
 | Environment variable | Default | Description |
 | --- | --- | --- |
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | Target Ollama API |
+| `OLLAMA_API_KEY` | unset | Key for Ollama Web Search, Web Fetch, and direct cloud inference |
 | `OLLAMA_WEB_MODEL` | `llama3.2` | Default model to select |
 | `OLLAMA_WEB_HOST` | `127.0.0.1` | Host the web UI listens on |
 | `OLLAMA_WEB_PORT` | `8000` | Port the web UI listens on |
@@ -121,6 +122,10 @@ UI text and LLM prompts are managed by JSON files in `src/ollama_web/i18n/messag
 ### General Settings
 
 You can change the display language, system prompt, and Ollama generation options from "General Settings" at the bottom of the left pane in the browser. Settings are saved to `OLLAMA_WEB_DATA_DIR/settings.json` and shared across all sessions that use this data directory.
+
+- **Tool Settings** has independent switches for Ollama Web Search and Ollama Web Fetch. The defaults are DDGS search and built-in page scraping. Ollama receives search terms or the public page URL. File search uses the selected search provider and keeps the app's downloader for original files such as PDFs and CSVs.
+- **Ollama Settings** accepts `https://ollama.com` for direct cloud inference, which sends chat content and supported attachments to Ollama. A blank endpoint uses `OLLAMA_HOST` or the local default. Configure custom remote endpoints through the server's `OLLAMA_HOST`.
+- Set `OLLAMA_API_KEY` in the startup environment to use a key across restarts. A key registered in the browser overrides it until restart or until you clear the override. The key is only sent to Ollama's official HTTPS origin.
 
 The saved display language takes precedence over `OLLAMA_WEB_LANGUAGE`. The system prompt is appended after the built-in tool prompt. Empty detailed options and the random seed in random mode are not sent to Ollama.
 

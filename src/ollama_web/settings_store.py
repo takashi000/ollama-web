@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .context_budget import DEFAULT_TOOL_SETTINGS, validate_tool_settings
+from .ollama_connection import normalize_endpoint
 
 NUM_CTX_VALUES = (4096, 8192, 16384, 32768, 65536, 131072, 262144)
 INTEGER_OPTIONS = {
@@ -19,21 +20,21 @@ INTEGER_OPTIONS = {
     "num_predict",
     "top_k",
     "repeat_last_n",
-    "mirostat",
 }
 FLOAT_OPTIONS = {
     "temperature",
     "top_p",
     "min_p",
-    "typical_p",
-    "tfs_z",
     "repeat_penalty",
     "presence_penalty",
     "frequency_penalty",
-    "mirostat_tau",
-    "mirostat_eta",
 }
 OPTION_KEYS = INTEGER_OPTIONS | FLOAT_OPTIONS | {"stop"}
+REMOVED_OPTIONS = {"tfs_z", "mirostat", "mirostat_tau", "mirostat_eta", "typical_p"}
+PROVIDERS = {
+    "web_search_provider": ("ddgs", "ollama"),
+    "web_fetch_provider": ("builtin", "ollama"),
+}
 SUPPORTED_LANGUAGES = {"ja", "en"}
 
 _LOCK = threading.RLock()
@@ -49,8 +50,9 @@ def default_app_settings(language: str = "ja") -> dict[str, Any]:
         language = "ja"
     return {
         "ui": {"language": language},
-        "tools": dict(DEFAULT_TOOL_SETTINGS),
+        "tools": {**DEFAULT_TOOL_SETTINGS, **{key: values[0] for key, values in PROVIDERS.items()}},
         "ollama": {
+            "endpoint": "",
             "system_prompt": "",
             "options": {"temperature": 0.8, "num_ctx": 8192},
         },
@@ -101,7 +103,7 @@ def _validate_options(raw: Any) -> dict[str, Any]:
     return cleaned
 
 
-def validate_app_settings(raw: Any) -> dict[str, Any]:
+def validate_app_settings(raw: Any, *, configured_host: str | None = None) -> dict[str, Any]:
     """Validate and normalize the settings API payload."""
     if not isinstance(raw, dict):
         raise SettingsValidationError("Settings must be an object")
@@ -120,8 +122,8 @@ def validate_app_settings(raw: Any) -> dict[str, Any]:
     ollama = raw["ollama"]
     if not isinstance(ollama, dict):
         raise SettingsValidationError("ollama must be an object")
-    _require_keys(ollama, {"system_prompt", "options"}, "ollama")
-    if set(ollama) != {"system_prompt", "options"}:
+    _require_keys(ollama, {"endpoint", "system_prompt", "options"}, "ollama")
+    if not {"system_prompt", "options"} <= set(ollama):
         raise SettingsValidationError("ollama must contain system_prompt and options")
     system_prompt = ollama["system_prompt"]
     if not isinstance(system_prompt, str):
@@ -142,15 +144,27 @@ def validate_app_settings(raw: Any) -> dict[str, Any]:
             and 0 < reserve < 1
         ):
             tools["context_usage_limit"] = 1 - reserve
+    if not isinstance(tools, dict):
+        raise SettingsValidationError("tools must be an object")
+    _require_keys(tools, set(DEFAULT_TOOL_SETTINGS) | set(PROVIDERS), "tools")
     try:
-        tools = validate_tool_settings(tools)
+        cleaned_tools: dict[str, Any] = validate_tool_settings(
+            {key: tools[key] for key in DEFAULT_TOOL_SETTINGS if key in tools}
+        )
+        for key, choices in PROVIDERS.items():
+            provider = tools.get(key, choices[0])
+            if provider not in choices:
+                raise SettingsValidationError(f"Invalid {key}")
+            cleaned_tools[key] = provider
+        endpoint = normalize_endpoint(ollama.get("endpoint", ""), configured_host)
     except ValueError as exc:
         raise SettingsValidationError(str(exc)) from exc
 
     return {
         "ui": {"language": language},
-        "tools": tools,
+        "tools": cleaned_tools,
         "ollama": {
+            "endpoint": endpoint,
             "system_prompt": system_prompt,
             "options": _validate_options(ollama["options"]),
         },
@@ -166,14 +180,21 @@ def load_app_settings(data_dir: str | Path, default_language: str = "ja") -> dic
             return default
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and isinstance(ollama := raw.get("ollama"), dict):
+                if isinstance(options := ollama.get("options"), dict):
+                    ollama["options"] = {
+                        key: value for key, value in options.items() if key not in REMOVED_OPTIONS
+                    }
             return validate_app_settings(raw)
         except (OSError, json.JSONDecodeError, SettingsValidationError):
             return default
 
 
-def save_app_settings(data_dir: str | Path, raw: Any) -> dict[str, Any]:
+def save_app_settings(
+    data_dir: str | Path, raw: Any, *, configured_host: str | None = None
+) -> dict[str, Any]:
     """Validate and atomically persist settings, returning the normalized value."""
-    cleaned = validate_app_settings(raw)
+    cleaned = validate_app_settings(raw, configured_host=configured_host)
     path = settings_file(data_dir)
     temp_path = path.with_suffix(".json.tmp")
     with _LOCK:

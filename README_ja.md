@@ -88,6 +88,7 @@ ollama-web
 | Environment variable | Default | Description |
 | --- | --- | --- |
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | 接続先 Ollama API |
+| `OLLAMA_API_KEY` | 未設定 | Ollama Web検索・Webフェッチ・クラウド直結用のAPIキー |
 | `OLLAMA_WEB_MODEL` | `llama3.2` | 既定で選択するモデル |
 | `OLLAMA_WEB_HOST` | `127.0.0.1` | Web UI の待受ホスト |
 | `OLLAMA_WEB_PORT` | `8000` | Web UI の待受ポート |
@@ -118,6 +119,10 @@ UI 文言と LLM プロンプトは、それぞれ `src/ollama_web/i18n/messages
 ### 一般設定
 
 ブラウザの左ペイン下部にある「一般設定」から、表示言語、システムプロンプト、Ollama の生成Optionsを変更できます。設定は `OLLAMA_WEB_DATA_DIR/settings.json` に保存され、このデータディレクトを利用する全セッションで共有されます。
+
+- **ツール設定**でOllama Web検索とOllama Webフェッチを個別に切り替えられます。初期値はDDGS検索と内蔵スクレイピングです。Ollamaには検索語または公開ページのURLを送信します。ファイル検索は選択した検索サービスを使い、PDFやCSVなどの原本は既存のファイル取得処理で扱います。
+- **Ollama設定**で `https://ollama.com` を指定すると、会話や対応する添付データをOllamaに送信します。空欄では `OLLAMA_HOST` または既定のローカル接続を使います。カスタムのリモート接続先はサーバーの `OLLAMA_HOST` で指定します。
+- 再起動後も使うAPIキーは起動環境の `OLLAMA_API_KEY` に設定してください。画面から登録したキーは、再起動または画面登録の解除まで優先されます。キーの送信先はOllama公式のHTTPS接続先に限定します。
 
 保存済みの表示言語は `OLLAMA_WEB_LANGUAGE` より優先されます。システムプロンプトは内蔵のTool用プロンプトの後に追加され、空欄の詳細Optionsと乱数モードの `seed` はOllamaへ送信されません。
 

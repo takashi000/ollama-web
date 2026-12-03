@@ -20,7 +20,9 @@ import anyio
 from starlette.requests import Request
 
 from .config import Settings, settings
+from .ollama_connection import OllamaConnection, OllamaCredentials, use_connection
 from .sessions import ChatFile, SessionStore
+from .settings_store import load_app_settings
 
 logger = logging.getLogger("ollama_web.worker")
 
@@ -59,7 +61,8 @@ class _WorkerStore(SessionStore):
 
 def _child(connection: Connection, stop: Any, runtime: Settings,
            payload: dict[str, Any], session_id: str | None,
-           snapshot: dict[str, Any] | None) -> None:
+           snapshot: dict[str, Any] | None, app_settings: dict[str, Any],
+           connection_settings: OllamaConnection) -> None:
     if os.name != "nt":
         cast(Any, os).setsid()
     # No model, tool or child process may start before containment is installed.
@@ -81,10 +84,14 @@ def _child(connection: Connection, stop: Any, runtime: Settings,
         from .routes.chat import _chat_event_stream
 
         async def produce() -> None:
-            async for event in _chat_event_stream(request, payload, session_id):
-                if stop.is_set():
-                    return
-                connection.send(("event", event))
+            with use_connection(connection_settings):
+                async for event in _chat_event_stream(
+                    request, payload, session_id,
+                    app_settings=app_settings, connection=connection_settings,
+                ):
+                    if stop.is_set():
+                        return
+                    connection.send(("event", event))
 
         task = asyncio.create_task(produce())
         while not task.done():
@@ -232,6 +239,9 @@ def _kill_posix_tree(pid: int) -> None:
 
 async def worker_events(
     runtime: Settings, store: SessionStore, payload: dict[str, Any], session_id: str | None,
+    *,
+    app_settings: dict[str, Any] | None = None,
+    connection_settings: OllamaConnection | None = None,
     before_close: Callable[[], None] | None = None,
 ) -> AsyncGenerator[dict[str, Any]]:
     """Run one chat and reap its entire local process tree on close/disconnect."""
@@ -239,7 +249,20 @@ async def worker_events(
     parent, child = ctx.Pipe()
     stop = ctx.Event()
     snapshot = store.get(session_id) if session_id else None
-    process = ctx.Process(target=_child, args=(child, stop, runtime, payload, session_id, snapshot))
+    if app_settings is None:
+        app_settings = load_app_settings(runtime.data_dir, runtime.language)
+    if connection_settings is None:
+        tools = app_settings["tools"]
+        connection_settings = OllamaConnection(
+            runtime.ollama_host, OllamaCredentials().key,
+            tools["web_search_provider"], tools["web_fetch_provider"],
+        )
+    process = ctx.Process(
+        target=_child,
+        args=(
+            child, stop, runtime, payload, session_id, snapshot, app_settings, connection_settings,
+        ),
+    )
     job = None
     started = False
     try:

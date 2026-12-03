@@ -10,11 +10,27 @@ from starlette.responses import JSONResponse
 
 from ollama_web import llm
 
+from ..ollama_connection import connection_from_request, use_connection
+from ..settings_store import load_app_settings
+
+
+async def _model_list(request: Request) -> list[str]:
+    runtime = request.app.state.settings
+    connection = connection_from_request(
+        request, load_app_settings(runtime.data_dir, runtime.language)
+    )
+    with use_connection(connection):
+        return await anyio.to_thread.run_sync(
+            partial(llm.list_models, host=connection.host, strict=True)
+        )
+
 
 async def get_models(request: Request) -> JSONResponse:
     """Return available Ollama models as JSON."""
-    host = request.app.state.settings.ollama_host
-    models = await anyio.to_thread.run_sync(partial(llm.list_models, host=host))
+    try:
+        models = await _model_list(request)
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"models": [], "error": "Ollama connection failed"}, status_code=502)
     return JSONResponse({"models": models})
 
 
@@ -26,16 +42,21 @@ async def get_model_capabilities(request: Request) -> JSONResponse:
     connection failures return an empty list.
     """
     model = request.path_params["model"]
-    host = request.app.state.settings.ollama_host
-    caps = sorted(await anyio.to_thread.run_sync(
-        partial(llm.get_model_capabilities, model, host=host)
-    ))
+    runtime = request.app.state.settings
+    connection = connection_from_request(
+        request, load_app_settings(runtime.data_dir, runtime.language)
+    )
+    with use_connection(connection):
+        caps = sorted(await anyio.to_thread.run_sync(
+            partial(llm.get_model_capabilities, model, host=connection.host)
+        ))
     return JSONResponse({"capabilities": caps})
 
 
 async def health(request: Request) -> JSONResponse:
     """Report Ollama server reachability."""
-    host = request.app.state.settings.ollama_host
-    models = await anyio.to_thread.run_sync(partial(llm.list_models, host=host))
-    reachable = models is not None
-    return JSONResponse({"reachable": reachable, "models": models})
+    try:
+        models = await _model_list(request)
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"reachable": False, "models": []})
+    return JSONResponse({"reachable": True, "models": models})

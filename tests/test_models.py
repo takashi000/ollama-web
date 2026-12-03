@@ -67,3 +67,13 @@ def test_model_capabilities_route_still_works_without_slashes() -> None:
         payload = response.json()
         assert "capabilities" in payload
         assert "completion" in [c.lower() for c in payload["capabilities"]]
+
+
+def test_health_distinguishes_empty_model_list_from_connection_failure() -> None:
+    with patch("ollama_web.llm.get_client") as get_client, TestClient(create_app()) as client:
+        _login_client(client)
+        get_client.return_value = _FakeClient()
+        assert client.get("/api/health").json() == {"reachable": True, "models": []}
+        get_client.side_effect = ConnectionError("upstream connection failed")
+        assert client.get("/api/health").json() == {"reachable": False, "models": []}
+        assert client.get("/api/models").status_code == 502

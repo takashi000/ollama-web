@@ -33,6 +33,49 @@ def login(page, app):
     page.locator("#model-select option").first.wait_for(state="attached")
 
 
+def test_ollama_settings_switch_providers_and_refresh_models(tmp_path, browser_page):
+    from playwright.sync_api import expect
+
+    page = browser_page
+    with running_app(tmp_path / "app", mode="normal") as app:
+        login(page, app)
+        page.locator("#general-settings-btn").click()
+        page.locator("#open-tools-settings").click()
+        search = page.locator("#settings-ollama-web-search")
+        web_fetch = page.locator("#settings-ollama-web-fetch")
+        expect(search).not_to_be_checked()
+        expect(web_fetch).not_to_be_checked()
+        search.check()
+        with page.expect_response(lambda response: response.request.method == "PUT") as response:
+            page.locator("#settings-save-btn").click()
+        assert response.value.json()["tools"]["web_search_provider"] == "ollama"
+        assert response.value.json()["tools"]["web_fetch_provider"] == "builtin"
+
+        page.locator("#settings-modal-close").click()
+        page.reload()
+        with page.expect_response("**/api/settings"):
+            page.locator("#general-settings-btn").click()
+        page.locator("#open-tools-settings").click()
+        expect(search).to_be_checked()
+        expect(web_fetch).not_to_be_checked()
+
+        page.locator("#settings-back-btn").click()
+        page.locator("#open-ollama-settings").click()
+        expect(page.locator('[data-option="typical_p"]')).to_have_count(0)
+        page.route("**/api/models", lambda route: route.fulfill(json={"models": ["cloud-fixture"]}))
+        page.route("**/api/models/cloud-fixture/capabilities",
+                   lambda route: route.fulfill(json={"capabilities": []}))
+        key = page.locator("#settings-ollama-api-key")
+        key.fill("fixture-key")
+        page.locator("#settings-api-key-register").click()
+        expect(page.locator("#settings-api-key-source")).to_have_text("Registered in this app")
+        expect(key).to_have_value("")
+        page.locator("#settings-ollama-endpoint").fill("https://ollama.com/api")
+        page.locator("#settings-save-btn").click()
+        expect(page.locator("#settings-ollama-endpoint")).to_have_value("https://ollama.com")
+        expect(page.locator("#model-select")).to_have_value("cloud-fixture")
+
+
 @pytest.mark.parametrize("language", ["ja", "en"])
 def test_enter_inserts_newlines_and_button_sends(tmp_path, browser_page, language):
     from playwright.sync_api import expect
@@ -184,7 +227,8 @@ def test_dynamic_budget_settings_and_saved_display(tmp_path, browser_page, langu
         )
         limit = page.locator("#settings-context-usage-limit")
         expect(limit).to_have_value("80")
-        expect(page.locator('[data-settings-screen="tools"] input')).to_have_count(1)
+        expect(page.locator('[data-settings-screen="tools"] input[type="range"]')).to_have_count(1)
+        expect(page.locator('[data-settings-screen="tools"] [role="switch"]')).to_have_count(2)
         limit.fill("70")
         limit.dispatch_event("input")
         expect(page.locator("#context-usage-limit-value")).to_have_text("70%")
@@ -195,7 +239,7 @@ def test_dynamic_budget_settings_and_saved_display(tmp_path, browser_page, langu
             "保存しました" if language == "ja" else "Settings saved."
         )
         saved = app.client.get("/api/settings").json()
-        assert saved["tools"] == {"context_usage_limit": 0.7}
+        assert saved["tools"] == {**config["tools"], "context_usage_limit": 0.7}
         assert saved["ollama"] == config["ollama"]
         assert "tool_budget" not in saved
         page.locator("#settings-modal-close").click()

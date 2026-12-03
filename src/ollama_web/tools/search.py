@@ -5,18 +5,22 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
+from collections.abc import Iterable
 from ipaddress import ip_address
 from urllib.parse import unquote, urlsplit
 
 from ddgs import DDGS
 
 from ..config import settings
+from ..ollama_connection import active_connection
+from .ollama_web_api import OllamaWebError, request_web_api
 
 logger = logging.getLogger(__name__)
 
 _QUERY_METADATA = re.compile(r"(?:https?://|www\.)\S+|(?<!\S)-?(?:site|filetype):\S+", re.I)
 _KANA = re.compile(r"[\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fd-\u30ff]")
 _HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.I)
+_OLLAMA_SNIPPET_CHARS = 800
 
 
 def _resolve_search_region(query: str) -> str:
@@ -87,10 +91,30 @@ def _url_title(title: str, href: str) -> bool:
     return False
 
 
-def web_search(query: str, max_results: int | None = None) -> list[dict[str, str]]:
-    """Search the web with ddgs auto and return compact result summaries.
+def _normalize_results(
+    items: Iterable[dict[str, str]], limit: int, *, snippet_limit: int | None = None
+) -> list[dict[str, str]]:
+    results: list[dict[str, str]] = []
+    for item in items:
+        href = _result_url(str(item.get("href") or item.get("url") or "").strip())
+        if not href:
+            continue
+        title = str(item.get("title") or "").strip()
+        snippet = str(item.get("body") or item.get("snippet") or item.get("content") or "").strip()
+        results.append({
+            "title": "" if _url_title(title, href) else title,
+            "href": href,
+            "body": snippet[:snippet_limit],
+        })
+        if len(results) == limit:
+            break
+    return results
 
-    Search region is selected internally from the query or server settings.
+
+def web_search(query: str, max_results: int | None = None) -> list[dict[str, str]]:
+    """Search the web and return compact result summaries.
+
+    The search provider is selected in application settings.
 
     Args:
       query: The search query string.
@@ -110,26 +134,22 @@ def web_search(query: str, max_results: int | None = None) -> list[dict[str, str
         max_results if max_results is not None and max_results > 0 else settings.search_max_results
     )
 
-    results: list[dict[str, str]] = []
+    if active_connection.get().web_search_provider == "ollama":
+        limit = min(limit, 10)
+        response = request_web_api("web_search", {"query": query, "max_results": limit})
+        items = response.get("results")
+        if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+            raise OllamaWebError("Ollama web search returned invalid results.")
+        return _normalize_results(items, limit, snippet_limit=_OLLAMA_SNIPPET_CHARS)
+
     region = _resolve_search_region(query)
     try:
         with DDGS() as ddgs:
-            for item in ddgs.text(query, max_results=limit, region=region, backend="auto"):
-                href = _result_url(str(item.get("href") or item.get("url") or "").strip())
-                if not href:
-                    continue
-                title = str(item.get("title") or "").strip()
-                results.append(
-                    {
-                        "title": "" if _url_title(title, href) else title,
-                        "href": href,
-                        "body": str(item.get("body") or item.get("snippet") or "").strip(),
-                    }
-                )
+            return _normalize_results(
+                ddgs.text(query, max_results=limit, region=region, backend="auto"), limit
+            )
     except Exception:  # noqa: BLE001
         # Preserve the provider exception for the tool layer while recording
         # the traceback without logging the potentially sensitive query.
         logger.exception("ddgs web search failed")
         raise
-
-    return results[:limit]

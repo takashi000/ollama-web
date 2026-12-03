@@ -4,7 +4,9 @@ import os
 from pathlib import Path
 
 
-def blocked_pdf_worker(connection, stop, runtime, payload, session_id, snapshot):
+def blocked_pdf_worker(
+    connection, stop, runtime, payload, session_id, snapshot, app_settings, connection_settings
+):
     from ollama_web.chat_worker import _child
     from ollama_web.tools.helper import pdf
 
@@ -16,10 +18,14 @@ def blocked_pdf_worker(connection, stop, runtime, payload, session_id, snapshot)
             sum(range(10000))
 
     pdf.PdfReader = parse_forever
-    _child(connection, stop, runtime, payload, session_id, snapshot)
+    _child(
+        connection, stop, runtime, payload, session_id, snapshot, app_settings, connection_settings
+    )
 
 
-def crashing_worker(connection, stop, runtime, payload, session_id, snapshot):
+def crashing_worker(
+    connection, stop, runtime, payload, session_id, snapshot, app_settings, connection_settings
+):
     if os.name != "nt":
         os.setsid()
     connection.recv()

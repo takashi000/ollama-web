@@ -8,6 +8,12 @@
   const ctxLabels = ["4k", "8k", "16k", "32k", "64k", "128k", "256k"];
   let screen = "general";
   let loadedSettings = null;
+  const keyPath = "/api/settings/ollama-api-key";
+  const keyInput = $("settings-ollama-api-key");
+  const keyRegister = $("settings-api-key-register");
+  const keyRemove = $("settings-api-key-remove");
+  let keySource = "unset";
+  let keyBusy = false;
 
   function cookie(name) {
     const found = document.cookie.split(";").map((v) => v.trim())
@@ -53,6 +59,9 @@
     loadedSettings = structuredClone(data);
     const options = data.ollama.options;
     $("settings-context-usage-limit").value = String(data.tools.context_usage_limit * 100);
+    $("settings-ollama-web-search").checked = data.tools.web_search_provider === "ollama";
+    $("settings-ollama-web-fetch").checked = data.tools.web_fetch_provider === "ollama";
+    $("settings-ollama-endpoint").value = data.ollama.endpoint || "";
     $("settings-language").value = data.ui.language;
     $("settings-system-prompt").value = data.ollama.system_prompt;
     $("settings-temperature").value = String(options.temperature);
@@ -79,7 +88,11 @@
   function collect() {
     const data = structuredClone(loadedSettings);
     if (screen === "tools") {
-      data.tools = { context_usage_limit: Number($("settings-context-usage-limit").value) / 100 };
+      data.tools = {
+        context_usage_limit: Number($("settings-context-usage-limit").value) / 100,
+        web_search_provider: $("settings-ollama-web-search").checked ? "ollama" : "ddgs",
+        web_fetch_provider: $("settings-ollama-web-fetch").checked ? "ollama" : "builtin",
+      };
       return data;
     }
     if (screen === "ui") {
@@ -106,8 +119,53 @@
     });
     const stop = $("settings-stop").value.split(/\r?\n/).filter((line) => line.length);
     if (stop.length) options.stop = stop;
-    data.ollama = { system_prompt: $("settings-system-prompt").value, options };
+    const endpoint = $("settings-ollama-endpoint");
+    if (!endpoint.reportValidity()) throw new Error("endpoint");
+    data.ollama = {
+      endpoint: endpoint.value.trim(),
+      system_prompt: $("settings-system-prompt").value,
+      options,
+    };
     return data;
+  }
+  function showKeySource(source) {
+    keySource = source;
+    const labels = {
+      runtime: t("settings.ollama.api_key_runtime"),
+      environment: t("settings.ollama.api_key_environment"),
+      unset: t("settings.ollama.api_key_unset"),
+    };
+    $("settings-api-key-source").textContent = labels[source];
+  }
+  async function changeKey(method = "GET") {
+    if (keyBusy) return;
+    const key = keyInput.value.trim();
+    if (method === "PUT" && !key) {
+      status(t("settings.messages.key_required"), true);
+      return;
+    }
+    keyBusy = keyRegister.disabled = keyRemove.disabled = true;
+    try {
+      const response = await request(keyPath, method === "PUT" ? {
+        method, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ api_key: key }),
+      } : { method });
+      if (!response.ok) throw new Error(response.statusText);
+      showKeySource((await response.json()).source);
+      if (method !== "GET") {
+        status(t("settings.messages.saved"));
+        await refreshOllamaModels();
+      }
+    } catch {
+      status(t("settings.messages.key_failed"), true);
+    } finally {
+      if (method !== "GET") keyInput.value = "";
+      keyBusy = keyRegister.disabled = false;
+      keyRemove.disabled = keySource !== "runtime";
+    }
+  }
+  async function refreshOllamaModels() {
+    if (!await refreshModels()) status(t("settings.messages.models_failed"), true);
   }
   async function open() {
     modal.classList.add("open");
@@ -123,12 +181,14 @@
     }
   }
   function close() {
+    keyInput.value = "";
     modal.classList.remove("open");
     modal.setAttribute("aria-hidden", "true");
   }
   async function save() {
     let payload;
     try { payload = collect(); } catch { return; }
+    const endpointChanged = payload.ollama.endpoint !== loadedSettings.ollama.endpoint;
     $("settings-save-btn").disabled = true;
     try {
       const response = await request("/api/settings", {
@@ -143,6 +203,7 @@
       }
       populate(body);
       status(t("settings.messages.saved"));
+      if (endpointChanged) await refreshOllamaModels();
     } catch (error) {
       status(t("settings.messages.save_failed").replace("{error}", error.message), true);
     } finally { $("settings-save-btn").disabled = false; }
@@ -154,7 +215,12 @@
   $("open-ui-settings").addEventListener("click", () => show("ui"));
   $("open-tools-settings").addEventListener("click", () => show("tools"));
   $("settings-context-usage-limit").addEventListener("input", sliders);
-  $("open-ollama-settings").addEventListener("click", () => show("ollama"));
+  $("open-ollama-settings").addEventListener("click", () => {
+    show("ollama");
+    void changeKey();
+  });
+  keyRegister.addEventListener("click", () => changeKey("PUT"));
+  keyRemove.addEventListener("click", () => changeKey("DELETE"));
   $("settings-save-btn").addEventListener("click", save);
   $("settings-temperature").addEventListener("input", sliders);
   $("settings-num-ctx").addEventListener("input", sliders);

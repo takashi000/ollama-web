@@ -119,6 +119,15 @@
       "reload_notice": "The page reloads after saving to apply the change."
     },
     "ollama": {
+      "endpoint": "Ollama endpoint",
+      "endpoint_help": "Leave blank to use OLLAMA_HOST or the local default. Direct cloud inference sends chat content and supported attachments to Ollama.",
+      "api_key": "Ollama API key",
+      "api_key_help": "Used for search, fetch, and direct cloud inference. A key entered here lasts until restart. Set OLLAMA_API_KEY in the startup environment to keep using it after restart.",
+      "api_key_register": "Register key",
+      "api_key_remove": "Clear registered key",
+      "api_key_runtime": "Registered in this app",
+      "api_key_environment": "Set by the environment",
+      "api_key_unset": "No key registered",
       "title": "Ollama Settings",
       "description": "Change the system prompt and generation options.",
       "system_prompt": "System prompt",
@@ -135,6 +144,9 @@
       "stop_placeholder": "Example (one per line):\n<|eot_id|>\n<|end_of_text|>"
     },
     "messages": {
+      "key_required": "Enter an Ollama API key.",
+      "key_failed": "Could not load or update the Ollama API key setting.",
+      "models_failed": "Settings were saved. Could not load the Ollama model list.",
       "load_failed": "Failed to load settings.",
       "save_failed": "Failed to save settings: {error}",
       "saved": "Settings saved.",
@@ -142,6 +154,10 @@
       "invalid_number": "Enter a number."
     },
     "tools": {
+      "ollama_web_search": "Use Ollama Web Search",
+      "web_search_help": "When enabled, search terms are sent to Ollama. Otherwise, search uses DDGS.",
+      "ollama_web_fetch": "Use Ollama Web Fetch",
+      "web_fetch_help": "When enabled, the public page URL is sent to Ollama. Otherwise, pages are fetched by this app.",
       "title": "Tool Settings",
       "description": "Choose when to stop additional searches and document retrieval.",
       "context_usage_limit": "Tool retrieval cutoff",

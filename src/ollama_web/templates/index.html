@@ -46,7 +46,7 @@
           <pre id="budget-details"></pre>
         </details>
         <label for="model-select">{{ t('chat.model_label') }}</label>
-        <select id="model-select">
+        <select id="model-select" data-default-model="{{ default_model }}">
           {% if models %}
             {% for m in models %}
               <option value="{{ m }}" {% if m == default_model %}selected{% endif %}>{{ m }}</option>
@@ -168,6 +168,18 @@
         </section>
 
         <section class="settings-screen" data-settings-screen="tools" hidden>
+          <label class="settings-switch">
+            <input id="settings-ollama-web-search" type="checkbox" role="switch"
+                   aria-describedby="settings-web-search-help" />
+            <span>{{ t('settings.tools.ollama_web_search') }}</span>
+          </label>
+          <p class="field-help" id="settings-web-search-help">{{ t('settings.tools.web_search_help') }}</p>
+          <label class="settings-switch">
+            <input id="settings-ollama-web-fetch" type="checkbox" role="switch"
+                   aria-describedby="settings-web-fetch-help" />
+            <span>{{ t('settings.tools.ollama_web_fetch') }}</span>
+          </label>
+          <p class="field-help" id="settings-web-fetch-help">{{ t('settings.tools.web_fetch_help') }}</p>
           <label class="settings-field" for="settings-context-usage-limit">
             <span>{{ t('settings.tools.context_usage_limit') }}: <output id="context-usage-limit-value">80%</output></span>
             <input id="settings-context-usage-limit" type="range" min="1" max="99" step="1" value="80" />
@@ -176,6 +188,25 @@
         </section>
 
         <section class="settings-screen" data-settings-screen="ollama" hidden>
+          <label class="settings-field" for="settings-ollama-endpoint">
+            <span>{{ t('settings.ollama.endpoint') }}</span>
+            <input id="settings-ollama-endpoint" type="url" placeholder="https://ollama.com"
+                   aria-describedby="settings-endpoint-help" />
+          </label>
+          <p class="field-help" id="settings-endpoint-help">{{ t('settings.ollama.endpoint_help') }}</p>
+
+          <label class="settings-field" for="settings-ollama-api-key">
+            <span>{{ t('settings.ollama.api_key') }}</span>
+            <input id="settings-ollama-api-key" type="password" autocomplete="off"
+                   spellcheck="false" maxlength="4096" aria-describedby="settings-api-key-help settings-api-key-source" />
+          </label>
+          <p class="field-help" id="settings-api-key-help">{{ t('settings.ollama.api_key_help') }}</p>
+          <div class="settings-key-actions">
+            <button id="settings-api-key-register" type="button">{{ t('settings.ollama.api_key_register') }}</button>
+            <button id="settings-api-key-remove" type="button" disabled>{{ t('settings.ollama.api_key_remove') }}</button>
+            <span id="settings-api-key-source" role="status"></span>
+          </div>
+
           <label class="settings-field" for="settings-system-prompt">
             <span>{{ t('settings.ollama.system_prompt') }}</span>
             <textarea id="settings-system-prompt" rows="7"
@@ -217,15 +248,10 @@
               <label class="settings-field"><span>top_k</span><input data-option="top_k" data-type="int" type="number" step="1" placeholder="40" /></label>
               <label class="settings-field"><span>top_p</span><input data-option="top_p" data-type="float" type="number" step="any" placeholder="0.9" /></label>
               <label class="settings-field"><span>min_p</span><input data-option="min_p" data-type="float" type="number" step="any" placeholder="0.05" /></label>
-              <label class="settings-field"><span>typical_p</span><input data-option="typical_p" data-type="float" type="number" step="any" placeholder="0.7" /></label>
-              <label class="settings-field"><span>tfs_z</span><input data-option="tfs_z" data-type="float" type="number" step="any" placeholder="1.0" /></label>
               <label class="settings-field"><span>repeat_last_n</span><input data-option="repeat_last_n" data-type="int" type="number" step="1" placeholder="64" /></label>
               <label class="settings-field"><span>repeat_penalty</span><input data-option="repeat_penalty" data-type="float" type="number" step="any" placeholder="1.1" /></label>
               <label class="settings-field"><span>presence_penalty</span><input data-option="presence_penalty" data-type="float" type="number" step="any" placeholder="0.0" /></label>
               <label class="settings-field"><span>frequency_penalty</span><input data-option="frequency_penalty" data-type="float" type="number" step="any" placeholder="0.0" /></label>
-              <label class="settings-field"><span>mirostat</span><input data-option="mirostat" data-type="int" type="number" step="1" placeholder="0" /></label>
-              <label class="settings-field"><span>mirostat_tau</span><input data-option="mirostat_tau" data-type="float" type="number" step="any" placeholder="5.0" /></label>
-              <label class="settings-field"><span>mirostat_eta</span><input data-option="mirostat_eta" data-type="float" type="number" step="any" placeholder="0.1" /></label>
             </div>
             <label class="settings-field" for="settings-stop">
               <span>stop</span>

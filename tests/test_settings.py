@@ -18,6 +18,7 @@ from ollama_web.context_budget import DEFAULT_TOOL_SETTINGS
 from ollama_web.prompts import get_prompt
 from ollama_web.routes.chat import _compose_system_prompt
 from ollama_web.settings_store import (
+    PROVIDERS,
     SettingsValidationError,
     load_app_settings,
     save_app_settings,
@@ -29,9 +30,10 @@ from ollama_web.tools.registry import ToolRegistry
 def test_missing_settings_uses_slider_defaults_and_environment_language(tmp_path: Path) -> None:
     data = load_app_settings(tmp_path, "en")
     assert data == {
-        "tools": DEFAULT_TOOL_SETTINGS,
+        "tools": {**DEFAULT_TOOL_SETTINGS, **{key: values[0] for key, values in PROVIDERS.items()}},
         "ui": {"language": "en"},
         "ollama": {
+            "endpoint": "",
             "system_prompt": "",
             "options": {"temperature": 0.8, "num_ctx": 8192},
         },
@@ -42,6 +44,7 @@ def test_settings_round_trip_preserves_valid_options(tmp_path: Path) -> None:
     value = {
         "ui": {"language": "ja"},
         "ollama": {
+            "endpoint": "",
             "system_prompt": "Be concise.",
             "options": {
                 "temperature": 0.4,
@@ -53,7 +56,9 @@ def test_settings_round_trip_preserves_valid_options(tmp_path: Path) -> None:
             },
         },
     }
-    value["tools"] = dict(DEFAULT_TOOL_SETTINGS)
+    value["tools"] = {
+        **DEFAULT_TOOL_SETTINGS, **{key: values[0] for key, values in PROVIDERS.items()}
+    }
     assert save_app_settings(tmp_path, value) == value
     assert load_app_settings(tmp_path, "en") == value
     on_disk = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))

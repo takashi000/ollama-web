@@ -7,6 +7,7 @@ import math
 from collections.abc import AsyncIterator, Iterator
 from typing import Any, cast
 
+import httpx
 import ollama
 from ollama import Message
 from ollama._types import Image as OllamaImage
@@ -23,6 +24,7 @@ from .context_budget import (
 )
 from .i18n import t
 from .mcp import redact_secrets
+from .ollama_connection import CLOUD_HOST, active_connection, is_cloud_url
 from .prompts import get_prompt
 from .tools.helper.image import resize_image
 from .tools.helper.pagination import (
@@ -48,10 +50,44 @@ def _safe_tool_result(result: str) -> str:
     return str(redacted)
 
 
+def _safe_search_result(result: str, budget: ResultBudget) -> str:
+    """Redact and fit search summaries while keeping the result parseable."""
+    try:
+        results = json.loads(result)
+    except ValueError:
+        return _safe_tool_result(result)
+    if not isinstance(results, list) or any(
+        not isinstance(entry, dict) or not isinstance(entry.get("body"), str)
+        for entry in results
+    ):
+        return _safe_tool_result(result)
+
+    results = redact_secrets(results)
+    full = json.dumps(results, ensure_ascii=False)
+    if budget.fits(full):
+        return full
+
+    def render(length: int) -> str:
+        entries = [{**entry, "body": entry["body"][:length]} for entry in results]
+        return json.dumps(entries, ensure_ascii=False)
+
+    while results and not budget.fits(render(0)):
+        results.pop()
+    if not results:
+        return "[]" if budget.fits("[]") else ""
+
+    low, high = 0, min(budget.max_chars, max(len(entry["body"]) for entry in results))
+    while low < high:
+        mid = (low + high + 1) // 2
+        if budget.fits(render(mid)):
+            low = mid
+        else:
+            high = mid - 1
+    return render(low)
+
+
 def get_client(host: str | None = None) -> ollama.Client:
     """Return an ``ollama.Client`` configured for the configured host."""
-    import httpx
-
     timeout = httpx.Timeout(
         settings.ollama_timeout,
         connect=10.0,
@@ -59,15 +95,45 @@ def get_client(host: str | None = None) -> ollama.Client:
         write=10.0,
         pool=10.0,
     )
-    return ollama.Client(host=host or settings.ollama_host, timeout=timeout)
+    key = active_connection.get().key
+
+    def authorize(request: httpx.Request) -> None:
+        # The SDK can add OLLAMA_API_KEY itself. Scope it to the actual request origin.
+        request.headers.pop("authorization", None)
+        if key and is_cloud_url(request.url):
+            request.headers["Authorization"] = f"Bearer {key}"
+
+    return ollama.Client(
+        host=host or settings.ollama_host,
+        timeout=timeout,
+        follow_redirects=False,
+        event_hooks={"request": [authorize]},
+    )
 
 
-def list_models(host: str | None = None) -> list[str]:
-    """Return the list of locally available model names."""
-    client = get_client(host)
+def ollama_error_message(exc: Exception, host: str | None) -> str:
+    if host == CLOUD_HOST:
+        status = getattr(exc, "status_code", None)
+        if status in {401, 403}:
+            return "Ollama Cloud authentication failed. Check the API key."
+        if status == 429:
+            return "Ollama Cloud rate limit exceeded."
+        if isinstance(exc, httpx.TimeoutException):
+            return "Ollama Cloud request timed out."
+        return f"Ollama Cloud request failed (HTTP {status})." if status else (
+            "Ollama Cloud request failed."
+        )
+    key = active_connection.get().key
+    return str(exc).replace(key, "[redacted]") if key else str(exc)
+
+
+def list_models(host: str | None = None, *, strict: bool = False) -> list[str]:
+    """Return available model names, optionally distinguishing connection failure."""
     try:
-        resp = client.list()
+        resp = get_client(host).list()
     except Exception:  # noqa: BLE001
+        if strict:
+            raise
         return []
     models: list[str] = []
     for item in resp.get("models", []) if isinstance(resp, dict) else getattr(resp, "models", []):
@@ -251,6 +317,10 @@ def stream_chat_with_tools(
         ModelContext.resolve(model, metadata, options or {}),
         num_predict=positive_int((options or {}).get("num_predict")),
     )
+    if host == CLOUD_HOST and not budget.context.cloud:
+        budget.context = ModelContext.resolve(
+            model, {**metadata, "remote_host": CLOUD_HOST}, options or {}
+        )
     if tool_settings is not None:
         budget.context_usage_limit = validate_tool_settings(tool_settings)["context_usage_limit"]
     budget.notification_text = (
@@ -305,8 +375,9 @@ def stream_chat_with_tools(
                 stream=True,
             )
         except Exception as exc:  # noqa: BLE001
-            logger.warning("ollama chat call failed in %.2fs: %s", time.time() - t0, exc)
-            yield {"type": "error", "message": str(exc)}
+            message = ollama_error_message(exc, host)
+            logger.warning("ollama chat call failed in %.2fs: %s", time.time() - t0, message)
+            yield {"type": "error", "message": message}
             return
 
         chunk_count = 0
@@ -483,7 +554,10 @@ def stream_chat_with_tools(
                         notices.append(get_prompt(key, lang=language))
                 elif artifact.kind == "audio":
                     notices.append(get_prompt("mcp_audio_artifact_notice", lang=language))
-            text = _safe_tool_result(detailed_result.text)
+            if name == "web_search" and not skipped:
+                text = _safe_search_result(detailed_result.text, result_budget)
+            else:
+                text = _safe_tool_result(detailed_result.text)
             notice_text = "\n\n".join(notices)
             raw_is_paged = _PAGE_INFO_MARKER in text
             if raw_is_paged:
@@ -565,8 +639,9 @@ def stream_chat_with_tools(
             stream=True,
         )
     except Exception as exc:  # noqa: BLE001
-        logger.warning("final ollama chat call failed in %.2fs: %s", time.time() - t0, exc)
-        yield {"type": "error", "message": str(exc)}
+        message = ollama_error_message(exc, host)
+        logger.warning("final ollama chat call failed in %.2fs: %s", time.time() - t0, message)
+        yield {"type": "error", "message": message}
         return
 
     logger.info("streaming final answer")

@@ -52,19 +52,58 @@ function updateThinkToggleState() {
   }
 }
 
+let capabilitiesRequest = 0;
+let modelListRequest = 0;
+
 async function loadModelCapabilities() {
+  const request = ++capabilitiesRequest;
   const model = modelSelect.value;
-  if (!model) return;
+  if (!model) {
+    currentCapabilities = new Set();
+    updateThinkToggleState();
+    return;
+  }
   try {
     const res = await fetch(`/api/models/${encodeURIComponent(model)}/capabilities`);
     if (!res.ok) throw new Error(res.statusText);
     const data = await res.json();
+    if (request !== capabilitiesRequest) return;
     currentCapabilities = new Set((data.capabilities || []).map((c) => c.toLowerCase()));
   } catch (err) {
+    if (request !== capabilitiesRequest) return;
     console.error("failed to load model capabilities", err);
     currentCapabilities = new Set();
   }
   updateThinkToggleState();
+}
+
+async function refreshModels() {
+  const request = ++modelListRequest;
+  ++capabilitiesRequest;
+  currentCapabilities = new Set();
+  updateThinkToggleState();
+  const selected = modelSelect.value;
+  modelSelect.disabled = true;
+  try {
+    const response = await csrfFetch("/api/models");
+    if (request !== modelListRequest) return true;
+    if (!response.ok) throw new Error(response.statusText);
+    const { models } = await response.json();
+    if (request !== modelListRequest) return true;
+    modelSelect.replaceChildren(...models.map((model) => new Option(model, model)));
+    if (models.includes(selected)) {
+      modelSelect.value = selected;
+    } else if (models.includes(modelSelect.dataset.defaultModel)) {
+      modelSelect.value = modelSelect.dataset.defaultModel;
+    }
+    void loadModelCapabilities();
+    return true;
+  } catch {
+    if (request === modelListRequest) modelSelect.replaceChildren();
+    return request !== modelListRequest;
+  } finally {
+    if (request === modelListRequest) modelSelect.disabled = false;
+  }
 }
 
 function getCookie(name) {
@@ -654,6 +693,7 @@ async function send() {
   if (document.getElementById("math-editor-dialog")?.open) return;
   const text = inputEl.value.trim();
   if (!text && !pendingFiles.length) return;
+  if (modelSelect.disabled || !modelSelect.value) return;
 
   if (!currentSessionId) {
     await createSession();

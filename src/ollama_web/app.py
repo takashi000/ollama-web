@@ -18,6 +18,7 @@ from starlette.staticfiles import StaticFiles
 from .auth import AuthMiddleware
 from .config import settings
 from .middleware import SecurityHeadersMiddleware
+from .ollama_connection import OllamaCredentials
 from .routes import auth as auth_route
 from .routes import chat as chat_route
 from .routes import mcp as mcp_route
@@ -96,6 +97,11 @@ def create_app() -> Starlette:
             methods=["PUT"],
             name="settings_update",
         ),
+        Route(
+            "/api/settings/ollama-api-key",
+            settings_route.ollama_api_key,
+            methods=["GET", "PUT", "DELETE"],
+        ),
         Route("/api/sessions", sessions_route.list_sessions, methods=["GET"], name="list_sessions"),
         Route(
             "/api/sessions",
@@ -163,6 +169,7 @@ def create_app() -> Starlette:
 
     app = Starlette(routes=routes, middleware=middleware, lifespan=_lifespan)
     app.state.settings = settings
+    app.state.ollama_credentials = OllamaCredentials()
     app.state.session_store = SessionStore(settings.data_dir)
     app.state.tool_names = ["web_search", "scrape_url", "search_and_fetch", "pdf_to_text"]
     return app

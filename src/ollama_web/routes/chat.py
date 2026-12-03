@@ -21,6 +21,7 @@ from starlette.types import Receive, Scope, Send
 
 from ..chat_worker import worker_events
 from ..mcp import collect_mcp_tools, make_mcp_executor
+from ..ollama_connection import OllamaConnection, connection_from_request
 from ..prompts import get_prompt
 from ..sessions import SessionStore, is_valid_id
 from ..settings_store import load_app_settings
@@ -290,10 +291,16 @@ async def _event_stream(
                     token_count=_token_count_from_done(done, int((done or {}).get("num_ctx", 0))),
                 )
 
+    app_settings = load_app_settings(runtime.data_dir, runtime.language)
+    connection = connection_from_request(request, app_settings)
     try:
         yield b":\n\n"
         async with aclosing(
-            worker_events(runtime, store, payload, session_id, before_close=save_accepted)
+            worker_events(
+                runtime, store, payload, session_id,
+                app_settings=app_settings, connection_settings=connection,
+                before_close=save_accepted,
+            )
         ) as events:
             async for event in events:
                 if event.get("type") == "delta":
@@ -344,12 +351,16 @@ async def _chat_event_stream(
     request: Request,
     payload: dict[str, Any],
     session_id: str | None,
+    *,
+    app_settings: dict[str, Any] | None = None,
+    connection: OllamaConnection | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Core chat loop yielding events. Exceptions are converted to SSE error events."""
     model = payload.get("model") or request.app.state.settings.default_model
     think = payload.get("think")
     runtime_settings = request.app.state.settings
-    app_settings = load_app_settings(runtime_settings.data_dir, runtime_settings.language)
+    if app_settings is None:
+        app_settings = load_app_settings(runtime_settings.data_dir, runtime_settings.language)
     language = str(app_settings["ui"]["language"])
     ollama_settings = app_settings["ollama"]
     ollama_options = dict(ollama_settings["options"])
@@ -388,7 +399,7 @@ async def _chat_event_stream(
         if file_ids and not raw_messages:
             raw_messages.append({"role": "user", "content": ""})
 
-        host = request.app.state.settings.ollama_host
+        host = connection.host if connection else runtime_settings.ollama_host
 
         from ollama_web import llm  # local import to avoid circular at module load
 
@@ -480,7 +491,7 @@ async def _chat_event_stream(
             options=ollama_options,
             language=language,
             model_info=model_info,
-            tool_settings=app_settings["tools"],
+            tool_settings={"context_usage_limit": app_settings["tools"]["context_usage_limit"]},
         ):
             if event.get("type") == "done":
                 event.setdefault("num_ctx", num_ctx)
@@ -501,8 +512,11 @@ async def _chat_event_stream(
             yield event
 
     except Exception as exc:  # noqa: BLE001
-        logger.exception("chat stream failed")
-        error_msg = f"Stream failed: {exc}"
+        from ollama_web.llm import ollama_error_message
+
+        message = ollama_error_message(exc, connection.host if connection else None)
+        error_msg = f"Stream failed: {message}"
+        logger.error("chat stream failed: %s", error_msg)
         yield {"type": "error", "message": error_msg}
     if not sent_done:
         yield {"type": "done"}

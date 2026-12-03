@@ -50,3 +50,7 @@
   .settings-modal-content { max-height: 95vh; }
   .range-labels { font-size: 9px; }
 }
+
+.settings-switch, .settings-key-actions { display: flex; align-items: center; gap: 8px; }
+.settings-key-actions { flex-wrap: wrap; }
+.settings-switch input { accent-color: var(--accent); }
