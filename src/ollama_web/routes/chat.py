@@ -20,11 +20,17 @@ from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
 from ..chat_worker import worker_events
-from ..mcp import collect_mcp_tools, make_mcp_executor
+from ..mcp import (
+    collect_mcp_tools,
+    load_mcp_config,
+    make_mcp_executor,
+    present_mcp_attachment_tool,
+)
 from ..ollama_connection import OllamaConnection, connection_from_request
 from ..prompts import get_prompt
 from ..sessions import SessionStore, is_valid_id
 from ..settings_store import load_app_settings
+from ..tools.attachments import AttachmentAccess, describe_file, make_attachment_tool
 from ..tools.fetch import pop_fetched_files
 from ..tools.helper.image import resize_image
 from ..tools.pdf import make_session_pdf_tool
@@ -74,6 +80,7 @@ async def _build_registry(
 ) -> ToolRegistry:
     """Return a registry with built-in tools and any configured MCP tools."""
     reg = default_registry()
+    access = AttachmentAccess(store, session_id) if session_id and store is not None else None
 
     original = reg.get("search_and_fetch")
     if original is not None and session_id is not None:
@@ -87,22 +94,22 @@ async def _build_registry(
 
         reg._tools["search_and_fetch"] = wrapped  # noqa: SLF001
 
-    if session_id is not None and store is not None:
+    if access is not None:
 
         def load_pdf_attachment(file_id: str) -> bytes | None:
-            chat_file = store.get_file(session_id, file_id)
-            if chat_file is None or chat_file.is_image:
-                return None
-            if chat_file.mime.lower() != "application/pdf" and not chat_file.name.lower().endswith(
-                ".pdf"
-            ):
-                return None
-            return store.get_file_data(session_id, file_id)
+            reference = f"attachment:{file_id}"
+            chat_file = access.get(reference)
+            if chat_file is not None and chat_file.kind == "pdf":
+                return access.read_bytes(reference, expected_mime="application/pdf")
+            return None
 
         reg._tools["pdf_to_text"] = make_session_pdf_tool(load_pdf_attachment)  # noqa: SLF001
+        if access.store.list_files(access.session_id):
+            reg.register(make_attachment_tool(access))
 
+    mcp_config = load_mcp_config(store.data_dir if store is not None else None)
     try:
-        mcp_tools = await collect_mcp_tools()
+        mcp_tools = await collect_mcp_tools(mcp_config)
     except Exception as exc:  # noqa: BLE001
         logger.warning("failed to collect MCP tools: %s", exc)
         mcp_tools = []
@@ -129,14 +136,21 @@ async def _build_registry(
 
             artifact_handler = persist_artifact
 
-        executor = make_mcp_executor(artifact_handler=artifact_handler)
+        executor = make_mcp_executor(
+            mcp_config, artifact_handler=artifact_handler, attachment_access=access,
+            tool_definitions=mcp_tools,
+        )
         for tool_def in mcp_tools:
             fn = tool_def.get("function", {})
             name = fn.get("name")
             if not name:
                 continue
             try:
-                reg.register_mcp_tool(name, tool_def, executor)
+                reg.register_mcp_tool(
+                    name,
+                    present_mcp_attachment_tool(tool_def, mcp_config, enabled=access is not None),
+                    executor,
+                )
             except ValueError as exc:
                 logger.warning("skipping duplicate MCP tool %s: %s", name, exc)
 
@@ -150,49 +164,43 @@ def _attachment_context(
     *,
     total_limit: int,
     language: str | None = None,
+    tools_available: bool = True,
 ) -> str:
     if total_limit <= 0:
         return ""
-    chat_files = []
-    for file_id in file_ids:
-        chat_file = store.get_file(session_id, file_id)
-        if chat_file is not None and not chat_file.is_image and not chat_file.is_audio:
-            chat_files.append(chat_file)
+    access = AttachmentAccess(store, session_id)
+    chat_files = [
+        chat_file for file_id in dict.fromkeys(file_ids)
+        if (chat_file := access.get(f"attachment:{file_id}")) is not None
+    ]
     if not chat_files:
         return ""
 
     parts: list[str] = []
     prefix = get_prompt("attachment_prefix", lang=language)
-    paging_hint = get_prompt(
-        "attachment_paging",
-        lang=language,
-        fallback=(
-            "PDF previews may have unread content. Use pdf_to_text with the attachment URI "
-            "and next_token until has_more is absent."
-        ),
-    )
+    paging_hint = get_prompt("attachment_paging", lang=language) if tools_available else ""
     used = len(prefix) + len(paging_hint) + 4
     per_file = max(256, min(4000, (total_limit - used) // max(1, len(chat_files))))
-    pdf_tool = make_session_pdf_tool(
-        lambda file_id: (
-            store.get_file_data(session_id, file_id)
-            if store.get_file(session_id, file_id) is not None
-            else None
-        )
-    )
-
     for chat_file in chat_files:
-        source_uri = f"attachment:{chat_file.id}"
-        if chat_file.mime.lower() == "application/pdf" or chat_file.name.lower().endswith(".pdf"):
-            text = pdf_tool(source_uri, max_chars=per_file)
-        else:
-            text = _limit_text(chat_file.text or "", per_file)
-        block = (
+        info = describe_file(chat_file)
+        source_uri = info["attachment"]
+        opening = (
             f'<attached-file name="{html.escape(chat_file.name)}" id="{chat_file.id}" '
-            f'source="{chat_file.source}" uri="{source_uri}">\n{text}\n</attached-file>'
+            f'uri="{source_uri}" kind="{chat_file.kind}" mime="{chat_file.mime}" '
+            f'size="{chat_file.size}">'
         )
-        if used + len(block) + 2 > total_limit:
-            break
+        closing = "\n</attached-file>"
+        budget = min(per_file, total_limit - used - len(opening) - len(closing) - 3)
+        if budget < 0:
+            continue
+        body = (
+            access.run("read", source_uri, limit=budget)
+            if budget and "read" in info["operations"]
+            else ""
+        )
+        if len(body) > budget:
+            body = ""
+        block = f"{opening}\n{body}{closing}"
         parts.append(block)
         used += len(block) + 2
     if not parts:
@@ -216,11 +224,12 @@ def _has_audio_attachments(store: SessionStore, session_id: str, file_ids: list[
 
 def _collect_images(store: SessionStore, session_id: str, file_ids: list[str]) -> list[bytes]:
     images: list[bytes] = []
+    access = AttachmentAccess(store, session_id)
     for file_id in file_ids:
         chat_file = store.get_file(session_id, file_id)
         if chat_file is None or not chat_file.is_image:
             continue
-        data = store.get_file_data(session_id, file_id)
+        data = access.read_bytes(f"attachment:{file_id}", expected_mime=chat_file.mime)
         if data is None:
             continue
         try:
@@ -430,6 +439,7 @@ async def _chat_event_stream(
                 file_ids,
                 total_limit=attachment_budget,
                 language=language,
+                tools_available="tools" in capabilities,
             )
 
         if attachment_ctx and user_content:
@@ -438,7 +448,7 @@ async def _chat_event_stream(
             if raw_messages:
                 raw_messages[-1]["content"] = augmented
         elif attachment_ctx:
-            raw_messages.append({"role": "user", "content": attachment_ctx})
+            raw_messages[-1]["content"] = attachment_ctx
 
         # Attach image bytes only when Ollama explicitly advertises vision.
         # Other models receive a localized fixed notice, never base64 text.

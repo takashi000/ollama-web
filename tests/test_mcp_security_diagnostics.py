@@ -201,7 +201,7 @@ def test_diagnostic_build_registry_skips_duplicate_mcp_tools(
         },
     }
 
-    async def fake_collect_mcp_tools() -> list[dict[str, Any]]:
+    async def fake_collect_mcp_tools(config=None) -> list[dict[str, Any]]:
         return [duplicate_tool, duplicate_tool]
 
     monkeypatch.setattr(chat_route, "collect_mcp_tools", fake_collect_mcp_tools)

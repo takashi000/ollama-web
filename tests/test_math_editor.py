@@ -113,10 +113,11 @@ def test_layout_keyboard_and_focus(tmp_path, browser_page, language):
             page.locator("#math-editor-btn").click()
             expect(page.locator("#math-editor-insert")).to_be_disabled()
             page.locator("#math-keyboard-toggle").click()
-            page.locator("#math-keyboard-container .MLK__keycap").filter(has_text="7").first.click()
+            keys = page.locator("#math-keyboard-container .MLK__keycap:visible")
+            keys.filter(has_text="7").first.click()
             expect(page.locator("#math-editor-insert")).to_be_enabled()
             assert page.locator("#math-field").evaluate("e => e.value") == "7"
-            for box in page.locator("#math-keyboard-container .MLK__keycap").evaluate_all(
+            for box in keys.evaluate_all(
                 "els => els.map(e => ({width:e.getBoundingClientRect().width,"
                 "height:e.getBoundingClientRect().height}))"
             ):
@@ -338,7 +339,7 @@ def test_touch_emulation_cursor_and_templates(tmp_path, browser_page):
         page.locator("#math-editor-btn").tap()
         expect(page.locator("#math-editor-insert")).to_be_disabled()
         assert page.evaluate("mathVirtualKeyboard.visible")
-        keys = page.locator("#math-keyboard-container .MLK__keycap")
+        keys = page.locator("#math-keyboard-container .MLK__keycap:visible")
         keys.filter(has_text="7").first.tap()
         keys.filter(has_text="a/b").first.tap()
         keys.filter(has_text="2").first.tap()
@@ -491,7 +492,14 @@ def test_touch_letters_symbols_and_template_navigation(tmp_path, browser_page):
             page.locator("#input").evaluate("e => e.setSelectionRange(7,7)")
             page.locator("#math-editor-btn").tap()
             category = page.locator("#math-keyboard-category")
-            keys = page.locator("#math-keyboard-container .MLK__keycap")
+            field = page.locator("#math-field")
+            keys = page.locator("#math-keyboard-container .MLK__keycap:visible")
+            keyboard = page.locator("#math-keyboard-container .ML__keyboard")
+            first_keyboard = keyboard.element_handle()
+            assert keyboard.evaluate("""element => {
+              const ids = [...element.querySelectorAll(".MLK__keycap")].map(key => key.id);
+              return ids.length === new Set(ids).size;
+            }""")
 
             def tap(group, label):
                 if group in ["basic", "lowercase", "uppercase", "greek"]:
@@ -505,7 +513,8 @@ def test_touch_letters_symbols_and_template_navigation(tmp_path, browser_page):
                 tap("lowercase", letter)
             for letter in "AFMZ":
                 tap("uppercase", letter)
-            assert page.locator("#math-field").evaluate("e => e.value") == "afmzAFMZ"
+            assert keyboard.evaluate("(element, original) => element === original", first_keyboard)
+            expect(field).to_have_js_property("value", "afmzAFMZ")
             page.locator("#math-editor-cancel").tap()
             page.locator("#math-editor-btn").tap()
             tap("lowercase", "a")
@@ -516,11 +525,11 @@ def test_touch_letters_symbols_and_template_navigation(tmp_path, browser_page):
             tap("basic", "0")
             tap("relations", "%")
             expect(page.locator("#math-editor-insert")).to_be_enabled()
-            original = page.locator("#math-field").evaluate("e => e.value")
+            original = field.evaluate("e => e.value")
             tap("greek", "↶")
-            assert page.locator("#math-field").evaluate("e => e.value") != original
+            expect(field).not_to_have_js_property("value", original)
             tap("uppercase", "↷")
-            assert page.locator("#math-field").evaluate("e => e.value") == original
+            expect(field).to_have_js_property("value", original)
             page.locator("#math-editor-insert").tap()
             value = page.locator("#input").input_value()
             assert value.startswith("before $a+B") and value.endswith("$after")
@@ -534,7 +543,7 @@ def test_touch_letters_symbols_and_template_navigation(tmp_path, browser_page):
             tap("uppercase", "⇥")
             tap("uppercase", "B")
             expect(page.locator("#math-editor-insert")).to_be_enabled()
-            latex = page.locator("#math-field").evaluate("e => e.value")
+            latex = field.evaluate("e => e.value")
             assert "A" in latex and "B" in latex and r"\mid" in latex
             page.locator("#math-editor-cancel").tap()
         finally:

@@ -26,6 +26,7 @@ from .i18n import t
 from .mcp import redact_secrets
 from .ollama_connection import CLOUD_HOST, active_connection, is_cloud_url
 from .prompts import get_prompt
+from .tools.attachments import parse_attachment_token
 from .tools.helper.image import resize_image
 from .tools.helper.pagination import (
     PageSizeError,
@@ -249,10 +250,16 @@ def _paged_source_key(name: str, arguments: Any) -> tuple[str, str]:
     token = arguments.get("continue_from")
     if isinstance(token, str) and token:
         try:
-            payload = parse_token(token, name)
+            payload = (
+                parse_attachment_token(token) if name == "attachments" else parse_token(token, name)
+            )
             return name, str(payload.get("url", "unknown"))
         except ValueError:
             pass
+    if name == "attachments":
+        operation = arguments.get("operation")
+        source = arguments.get("name" if operation == "list" else "attachment") or ""
+        return name, f"{operation}:{str(source).casefold() if operation == 'list' else source}"
     source = arguments.get("url_or_path", arguments.get("url", "unknown"))
     return name, str(source)
 
@@ -490,7 +497,9 @@ def stream_chat_with_tools(
             name = call.get("name", "")
             args = call.get("arguments", {})
             paged_source = _paged_source_key(name, args)
-            is_builtin_paged = name in {"scrape_url", "pdf_to_text", "search_and_fetch"}
+            is_builtin_paged = name in {
+                "attachments", "scrape_url", "pdf_to_text", "search_and_fetch",
+            }
             batch_reserve -= notice_cost
             envelope_cost = (
                 budget.message_tokens(
@@ -556,6 +565,10 @@ def stream_chat_with_tools(
                     notices.append(get_prompt("mcp_audio_artifact_notice", lang=language))
             if name == "web_search" and not skipped:
                 text = _safe_search_result(detailed_result.text, result_budget)
+            elif name == "attachments":
+                # These pages are the contents of authorized user files. Redacting their
+                # contents would change the document and break lossless pagination.
+                text = detailed_result.text
             else:
                 text = _safe_tool_result(detailed_result.text)
             notice_text = "\n\n".join(notices)
@@ -565,7 +578,9 @@ def stream_chat_with_tools(
                 if next_token and isinstance(args, dict):
                     paged_source = _paged_source_key(name, {**args, "continue_from": next_token})
                 outstanding_paged_sources.add(paged_source)
-            elif is_builtin_paged and not skipped:
+            elif is_builtin_paged and not skipped and not (
+                name == "attachments" and text.startswith('{"error":')
+            ):
                 outstanding_paged_sources.discard(paged_source)
             combined_text = text + ("\n\n" + notice_text if notice_text else "")
             if raw_is_paged and not result_budget.fits(combined_text):

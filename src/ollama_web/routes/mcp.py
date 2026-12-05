@@ -19,8 +19,12 @@ from ..mcp import (
 logger = logging.getLogger("ollama_web.mcp_route")
 
 
-_ALLOWED_STDIO_FIELDS = {"command", "args", "env", "cwd", "encoding", "encoding_error_handler"}
-_ALLOWED_HTTP_FIELDS = {"url", "headers", "timeout", "sse_read_timeout", "terminate_on_close"}
+_ALLOWED_STDIO_FIELDS = {
+    "command", "args", "env", "cwd", "encoding", "encoding_error_handler", "allowAttachmentInputs",
+}
+_ALLOWED_HTTP_FIELDS = {
+    "url", "headers", "timeout", "sse_read_timeout", "terminate_on_close", "allowAttachmentInputs",
+}
 
 
 async def get_servers(request: Request) -> JSONResponse:
@@ -114,6 +118,8 @@ def _allowed_fields(
 
 def _clean_stdio_server(server: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"command": str(server["command"])}
+    if "allowAttachmentInputs" in server:
+        out["allowAttachmentInputs"] = server["allowAttachmentInputs"]
     if "args" in server:
         out["args"] = [str(a) for a in server["args"]]
     if "env" in server:
@@ -128,6 +134,8 @@ def _clean_stdio_server(server: dict[str, Any]) -> dict[str, Any]:
 
 def _clean_http_server(server: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"url": str(server["url"])}
+    if "allowAttachmentInputs" in server:
+        out["allowAttachmentInputs"] = server["allowAttachmentInputs"]
     if "headers" in server:
         out["headers"] = {str(k): str(v) for k, v in server["headers"].items()}
     for key in ("timeout", "sse_read_timeout"):

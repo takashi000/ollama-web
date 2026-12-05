@@ -556,10 +556,34 @@ def test_attachment_context_keeps_pdf_continuation_and_registry_can_resume(tmp_p
     first_result = context.split("<attached-file", 1)[1]
     token = first_result.split("next_token:", 1)[1].splitlines()[0].strip()
     resumed = registry.execute(
-        "pdf_to_text",
-        {"continue_from": token},
+        "attachments",
+        {"operation": "read", "continue_from": token},
     )
-    assert "unavailable" not in resumed.lower()
+    assert json.loads(parse_paged_result(resumed)[0])["text"].startswith("R")
+
+
+def test_attachment_read_keeps_all_pdf_pages(tmp_path):
+    from pypdf import PdfReader
+
+    from ollama_web.sessions import SessionStore
+    from ollama_web.tools.attachments import AttachmentAccess
+
+    data = _make_multipage_pdf(["A" * 1000, "B" * 1000, "C" * 1000])
+    expected = "\n\n".join(page.extract_text() for page in PdfReader(BytesIO(data)).pages)
+    store = SessionStore(tmp_path)
+    session_id = store.create()["id"]
+    file = store.add_file(session_id, "report.pdf", data, "application/pdf", "")
+    access = AttachmentAccess(store, session_id)
+    result = access.run("read", attachment=f"attachment:{file.id}", limit=800)
+    parts = []
+    for _ in range(30):
+        body, more, token = parse_paged_result(result)
+        parts.append(json.loads(body)["text"])
+        if not more:
+            break
+        result = access.run("read", continue_from=token, limit=800)
+    assert not more
+    assert "".join(parts) == expected
 
 
 def test_uploaded_pdf_can_be_resumed_from_original_file(tmp_path, monkeypatch):

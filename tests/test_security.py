@@ -12,6 +12,7 @@ from starlette.testclient import TestClient
 
 from ollama_web.app import create_app
 from ollama_web.config import settings
+from tests.support.media import wav_bytes
 
 
 @pytest.fixture
@@ -147,11 +148,12 @@ def test_authenticated_audio_content_supports_range_requests(
 ) -> None:
     client = _client(workspace_tmp, monkeypatch)
     session = client.app.state.session_store.create()
+    data = wav_bytes()
     audio = client.app.state.session_store.add_file(
         session_id=session["id"],
-        name="generated.mp3",
-        data=b"0123456789",
-        mime="audio/mpeg",
+        name="generated.wav",
+        data=data,
+        mime="audio/wav",
         text="",
         source="mcp__music__generate",
     )
@@ -162,9 +164,9 @@ def test_authenticated_audio_content_supports_range_requests(
     response = client.get(url, headers={"Range": "bytes=2-5"})
 
     assert response.status_code == 206
-    assert response.content == b"2345"
-    assert response.headers["content-type"] == "audio/mpeg"
-    assert response.headers["content-range"] == "bytes 2-5/10"
+    assert response.content == data[2:6]
+    assert response.headers["content-type"] == "audio/wav"
+    assert response.headers["content-range"] == f"bytes 2-5/{len(data)}"
     assert response.headers["cache-control"] == "private, no-store"
     assert response.headers["x-content-type-options"] == "nosniff"
     assert "media-src 'self'" in response.headers["content-security-policy"]
@@ -189,13 +191,19 @@ def test_file_content_does_not_inline_non_media(workspace_tmp: Path, monkeypatch
         session_id=session["id"],
         name="disguised.png",
         data=b"<script>alert(1)</script>",
-        mime="text/html",
+        mime="image/png",
         text="",
     )
     response = client.get(
         f"/api/sessions/{session['id']}/files/{disguised_html.id}/content"
     )
     assert response.status_code == 415
+    download = client.get(
+        f"/api/sessions/{session['id']}/files/{disguised_html.id}/content?download=1"
+    )
+    assert download.content == b"<script>alert(1)</script>"
+    assert download.headers["content-disposition"].startswith("attachment")
+    assert download.headers["content-type"] == "application/octet-stream"
 
 
 def test_uploaded_audio_is_playable_but_excluded_from_attachment_text(
@@ -210,7 +218,7 @@ def test_uploaded_audio_is_playable_but_excluded_from_attachment_text(
     response = client.post(
         f"/api/sessions/{session['id']}/files",
         headers={"X-CSRF-Token": csrf},
-        files={"files": ("recording.mp3", b"audio-bytes", "audio/mpeg")},
+        files={"files": ("recording.wav", wav_bytes(), "audio/wav")},
     )
 
     assert response.status_code == 200
@@ -219,16 +227,15 @@ def test_uploaded_audio_is_playable_but_excluded_from_attachment_text(
     assert _has_audio_attachments(
         client.app.state.session_store, session["id"], [audio["id"]]
     )
-    assert (
-        _attachment_context(
-            client.app.state.session_store,
-            session["id"],
-            [audio["id"]],
-            total_limit=4000,
-            language="ja",
-        )
-        == ""
+    context = _attachment_context(
+        client.app.state.session_store,
+        session["id"],
+        [audio["id"]],
+        total_limit=4000,
+        language="ja",
     )
+    assert 'kind="audio"' in context
+    assert '"text":' not in context
     playable = client.get(f"/api/sessions/{session['id']}/files/{audio['id']}/content")
     assert playable.status_code == 200
-    assert playable.content == b"audio-bytes"
+    assert playable.content == wav_bytes()

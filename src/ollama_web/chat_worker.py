@@ -43,6 +43,11 @@ class _WorkerStore(SessionStore):
             return self.snapshot
         return None
 
+    def _file_session(self, session_id: str) -> dict[str, Any] | None:
+        if self.snapshot is None or self.snapshot["id"] != session_id:
+            return None
+        return super().get(session_id)
+
     def add_file(
         self,
         session_id: str,
@@ -53,10 +58,7 @@ class _WorkerStore(SessionStore):
         source: str = "upload",
     ) -> ChatFile:
         self.connection.send(("file", (session_id, name, data, mime, text, source)))
-        result = cast(ChatFile, self.connection.recv())
-        if self.snapshot is not None:
-            self.snapshot["files"].append(result.to_dict())
-        return result
+        return cast(ChatFile, self.connection.recv())
 
 
 def _child(connection: Connection, stop: Any, runtime: Settings,

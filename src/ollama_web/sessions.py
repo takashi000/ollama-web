@@ -12,7 +12,9 @@ from pathlib import Path
 from typing import Any, cast
 
 from .config import settings
+from .file_formats import FileFormat, classify_file, decode_text
 from .i18n import t
+from .tools.helper.pdf import extract_pdf_page
 
 _UUID_HEX_RE = re.compile(r"^[0-9a-f]{32}$")
 
@@ -26,31 +28,6 @@ def is_valid_id(value: str) -> bool:
     return bool(_UUID_HEX_RE.fullmatch(value))
 
 
-_IMAGE_MIMES: set[str] = {
-    "image/png",
-    "image/jpeg",
-    "image/gif",
-    "image/bmp",
-    "image/webp",
-    "image/tiff",
-    "image/x-png",
-    "image/jpg",
-}
-
-_IMAGE_SUFFIXES: set[str] = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff"}
-
-_AUDIO_MIMES: set[str] = {
-    "audio/mpeg",
-    "audio/wav",
-    "audio/x-wav",
-    "audio/ogg",
-    "audio/mp4",
-    "audio/flac",
-}
-
-_AUDIO_SUFFIXES: set[str] = {".mp3", ".wav", ".ogg", ".m4a", ".flac"}
-
-
 @dataclass
 class ChatFile:
     id: str
@@ -60,6 +37,7 @@ class ChatFile:
     size: int
     text: str
     source: str  # "upload" | "fetch" | normalized MCP tool name
+    kind: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -70,6 +48,8 @@ class ChatFile:
             "size": self.size,
             "text": self.text,
             "source": self.source,
+            "kind": self.kind,
+            "category": FileFormat(self.kind, self.mime).category,
         }
 
     @classmethod
@@ -82,23 +62,17 @@ class ChatFile:
             size=data.get("size", 0),
             text=data.get("text", ""),
             source=data.get("source", "upload"),
+            kind=data.get("kind", ""),
         )
 
     @property
     def is_image(self) -> bool:
-        name_lower = self.name.lower()
-        if self.mime.lower() in _IMAGE_MIMES:
-            return True
-        for suffix in _IMAGE_SUFFIXES:
-            if name_lower.endswith(suffix):
-                return True
-        return False
+        return self.kind == "image"
 
     @property
     def is_audio(self) -> bool:
         """Return whether the stored metadata identifies an audio file."""
-        mime = self.mime.lower().split(";", 1)[0].strip()
-        return mime.startswith("audio/") or Path(self.name.lower()).suffix in _AUDIO_SUFFIXES
+        return self.kind == "audio"
 
 
 @dataclass
@@ -211,7 +185,12 @@ class SessionStore:
             return
         session_file = self._session_file(session_id)
         session_file.parent.mkdir(parents=True, exist_ok=True)
-        session_file.write_text(json.dumps(session, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp = session_file.with_name(f".session-{uuid.uuid4().hex}.tmp")
+        try:
+            temp.write_text(json.dumps(session, ensure_ascii=False, indent=2), encoding="utf-8")
+            temp.replace(session_file)
+        finally:
+            temp.unlink(missing_ok=True)
 
     def delete(self, session_id: str) -> bool:
         if not is_valid_id(session_id):
@@ -289,14 +268,28 @@ class SessionStore:
         text: str,
         source: str = "upload",
     ) -> ChatFile:
-        if not is_valid_id(session_id):
-            raise ValueError("Invalid session id")
-        self._session_dir(session_id).mkdir(parents=True, exist_ok=True)
+        session = self.get(session_id)
+        if session is None:
+            raise ValueError("Session is unavailable")
+        detected = classify_file(name, data)
+        if detected.kind in {"image", "audio", "binary"}:
+            text = ""
+        elif source == "upload" and not text:
+            if detected.kind == "pdf":
+                text = extract_pdf_page(
+                    data, max_chars=settings.max_attachment_text_chars,
+                    max_size_mb=settings.max_upload_mb,
+                ).text
+            else:
+                text = (decode_text(data) or "")[:settings.max_attachment_text_chars]
         file_id = uuid.uuid4().hex
         ext = Path(name).suffix
+        if not re.fullmatch(r"\.[A-Za-z0-9_+.-]{1,32}", ext):
+            ext = ""
         stored_name = f"{file_id}{ext}"
         file_path = self._files_dir(session_id) / stored_name
-        file_path.write_bytes(data)
+        if self._validated_file_path(session_id, file_id, str(file_path)) is None:
+            raise ValueError("Invalid session storage location")
         rel_path = str(
             (self._session_dir(session_id) / "files" / stored_name).relative_to(self.data_dir)
         )
@@ -304,17 +297,19 @@ class SessionStore:
             id=file_id,
             name=name,
             path=rel_path,
-            mime=mime,
+            mime=detected.mime,
             size=len(data),
             text=text,
             source=source,
+            kind=detected.kind,
         )
-        session = self.get(session_id)
-        if session is None:
-            session = self.create()
-            session_id = session["id"]
-        session["files"].append(chat_file.to_dict())
-        self.save(session)
+        try:
+            file_path.write_bytes(data)
+            session["files"].append(chat_file.to_dict())
+            self.save(session)
+        except OSError:
+            file_path.unlink(missing_ok=True)
+            raise
         return chat_file
 
     def remove_file(self, session_id: str, file_id: str) -> bool:
@@ -330,48 +325,79 @@ class SessionStore:
         files.remove(target)
         session["files"] = files
         try:
-            abs_path = (self.data_dir / target["path"]).resolve()
-            abs_path.relative_to(self.data_dir)
-            if abs_path.exists():
-                abs_path.unlink()
+            path = self._validated_file_path(session_id, file_id, target["path"])
+            if path is not None:
+                path.unlink(missing_ok=True)
         except Exception:  # noqa: BLE001
             pass
         self.save(session)
         return True
 
-    def get_file(self, session_id: str, file_id: str) -> ChatFile | None:
+    def _validated_file_path(self, session_id: str, file_id: str, stored_path: str) -> Path | None:
         if not is_valid_id(session_id) or not is_valid_id(file_id):
             return None
-        session = self.get(session_id)
+        directory = self._session_dir(session_id) / "files"
+        requested = self.data_dir / stored_path
+        path = requested.resolve()
+        if path.parent != directory or path != requested or path.stem != file_id:
+            return None
+        return path
+
+    def _resolve_file(
+        self, session_id: str, record: dict[str, Any],
+    ) -> tuple[ChatFile, Path] | None:
+        chat_file = ChatFile.from_dict(record)
+        try:
+            path = self._validated_file_path(session_id, chat_file.id, chat_file.path)
+            if path is None or not path.is_file():
+                return None
+            if not chat_file.kind:
+                detected = classify_file(chat_file.name, path.read_bytes())
+                chat_file.kind, chat_file.mime = detected.kind, detected.mime
+                if detected.category != "document":
+                    chat_file.text = ""
+        except (OSError, ValueError):
+            return None
+        return chat_file, path
+
+    def _file_session(self, session_id: str) -> dict[str, Any] | None:
+        return self.get(session_id)
+
+    def list_files(self, session_id: str) -> list[ChatFile]:
+        session = self._file_session(session_id)
+        if session is None:
+            return []
+        return [
+            resolved[0] for record in session.get("files", [])
+            if (resolved := self._resolve_file(session_id, record)) is not None
+        ]
+
+    def resolve_file(self, session_id: str, file_id: str) -> tuple[ChatFile, Path] | None:
+        if not is_valid_id(file_id):
+            return None
+        session = self._file_session(session_id)
         if session is None:
             return None
-        for f in session.get("files", []):
-            if f["id"] == file_id:
-                return ChatFile.from_dict(f)
-        return None
+        record = next((f for f in session.get("files", []) if f["id"] == file_id), None)
+        return self._resolve_file(session_id, record) if record is not None else None
+
+    def get_file(self, session_id: str, file_id: str) -> ChatFile | None:
+        resolved = self.resolve_file(session_id, file_id)
+        return resolved[0] if resolved else None
 
     def get_file_data(self, session_id: str, file_id: str) -> bytes | None:
-        chat_file = self.get_file(session_id, file_id)
-        if chat_file is None:
+        resolved = self.resolve_file(session_id, file_id)
+        if resolved is None:
             return None
-        abs_path = (self.data_dir / chat_file.path).resolve()
         try:
-            abs_path.relative_to(self.data_dir)
-            return abs_path.read_bytes()
-        except Exception:  # noqa: BLE001
+            return resolved[1].read_bytes()
+        except OSError:
             return None
 
     def get_file_path(self, session_id: str, file_id: str) -> Path | None:
-        """Return a validated stored-file path contained by the data directory."""
-        chat_file = self.get_file(session_id, file_id)
-        if chat_file is None:
-            return None
-        abs_path = (self.data_dir / chat_file.path).resolve()
-        try:
-            abs_path.relative_to(self.data_dir)
-        except ValueError:
-            return None
-        return abs_path if abs_path.is_file() else None
+        """Return a validated path contained by the current session's files directory."""
+        resolved = self.resolve_file(session_id, file_id)
+        return resolved[1] if resolved else None
 
     def clear_messages(self, session_id: str) -> dict[str, Any] | None:
         """Clear all messages and attached files from the session."""

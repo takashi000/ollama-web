@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import subprocess
@@ -34,12 +35,30 @@ async def tools() -> list[Tool]:
             await asyncio.Event().wait()
         else:
             time.sleep(3600)
+    if mode == "attachment":
+        return [Tool(
+            name="digest_file",
+            description="Compute the SHA-256 digest of the supplied plain text file.",
+            inputSchema={
+                "type": "object",
+                "properties": {"data": {
+                    "type": "string", "contentEncoding": "base64", "contentMediaType": "text/plain",
+                }},
+                "required": ["data"],
+            },
+        )]
     return [Tool(name="lookup", description="Look up the requested information.",
                  inputSchema={"type": "object", "properties": {}})]
 
 
 @server.call_tool()
 async def call(name: str, arguments: dict[str, object]) -> list[TextContent | AudioContent]:
+    if mode == "attachment":
+        assert name == "digest_file"
+        data = base64.b64decode(str(arguments["data"]), validate=True)
+        digest = hashlib.sha256(data).hexdigest()
+        mark("digest", sha256=digest)
+        return [TextContent(type="text", text=f"SHA-256: {digest}")]
     if len(sys.argv) > 3 and mode == "call":
         mark("call")
         await asyncio.Event().wait()
@@ -50,8 +69,10 @@ async def call(name: str, arguments: dict[str, object]) -> list[TextContent | Au
     child.terminate()
     child.wait()
     if mode == "media":
+        from media import wav_bytes
+
         return [TextContent(type="text", text="fixture result"), AudioContent(
-            type="audio", data=base64.b64encode(b"fixture audio").decode(), mimeType="audio/mpeg",
+            type="audio", data=base64.b64encode(wav_bytes()).decode(), mimeType="audio/wav",
         )]
     return [TextContent(type="text", text="fixture result")]
 

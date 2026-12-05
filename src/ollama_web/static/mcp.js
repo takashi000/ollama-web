@@ -73,6 +73,12 @@
 
     const fieldsEl = document.createElement("div");
     fieldsEl.className = "mcp-server-fields";
+    const attachmentLabel = document.createElement("label");
+    const attachmentInput = document.createElement("input");
+    attachmentInput.type = "checkbox";
+    attachmentInput.className = "mcp-allow-attachments";
+    attachmentInput.checked = server.allowAttachmentInputs === true;
+    attachmentLabel.append(attachmentInput, ` ${t("mcp.allow_attachment_inputs")}`);
 
     function wrapField(label, control, required) {
       const wrap = document.createElement("label");
@@ -140,10 +146,11 @@
 
     typeSelect.addEventListener("change", () => {
       server = isHttp ? { url: "" } : { command: "" };
+      attachmentInput.checked = false;
       renderFields();
     });
 
-    card.append(header, typeSelect, fieldsEl);
+    card.append(header, typeSelect, fieldsEl, attachmentLabel);
     renderFields();
     return card;
   }
@@ -155,6 +162,9 @@
     const type = card.querySelector(".mcp-server-type").value;
     const fields = card.querySelectorAll(".mcp-server-fields [data-key]");
     const server = {};
+    if (card.querySelector(".mcp-allow-attachments").checked) {
+      server.allowAttachmentInputs = true;
+    }
 
     for (const field of fields) {
       const key = field.dataset.key;

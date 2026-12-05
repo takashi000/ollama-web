@@ -569,6 +569,35 @@ main#chat {
   display: none;
 }
 
+#saved-files {
+  padding: 6px 16px;
+  background: var(--panel);
+}
+
+#saved-files summary {
+  cursor: pointer;
+}
+
+.saved-file-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+}
+
+#saved-file-select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#saved-file-preview-text {
+  max-height: 8rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .attachment-chip {
   display: inline-flex;
   align-items: center;

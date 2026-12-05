@@ -10,7 +10,16 @@
   const keyboardButton = document.getElementById("math-keyboard-toggle");
   const categorySelect = document.getElementById("math-keyboard-category");
   let field, snapshot, timer, failure = false;
-  let updateKeyboard = () => {};
+  function updateKeyboardShortcuts() {
+    for (const shortcut of document.querySelectorAll("#math-keyboard-shortcuts button")) {
+      shortcut.setAttribute("aria-pressed", String(shortcut.dataset.category === categorySelect.value));
+    }
+  }
+  function showKeyboard() {
+    const kb = window.mathVirtualKeyboard;
+    kb.executeCommand(["switchKeyboardLayer", `math-keys-${categorySelect.value}`]);
+    keyboardButton.setAttribute("aria-pressed", String(kb.visible));
+  }
   function focusField() {
     field.focus();
     // MathLive 0.111.4 can retain its internal focus flag across native dialog
@@ -66,8 +75,16 @@
     const kb = window.mathVirtualKeyboard;
     kb.container = document.getElementById("math-keyboard-container");
     kb.editToolbar = "none";
-    function selectCategory() {
-      const category = MathKeyboard.categories.find((item) => item.id === categorySelect.value);
+    // MathLive 0.111.4 uses time and randomness here. With all layers registered,
+    // a duplicate ID can make one key display and execute another key's command.
+    let nextKeyId = 0;
+    kb.registerKeycap = function (keycap) {
+      const id = `ML__k-ollama-${++nextKeyId}`;
+      this.keycapRegistry[id] = keycap;
+      return id;
+    };
+    // Changing layouts schedules a DOM rebuild that can interrupt a tap.
+    const layers = MathKeyboard.categories.map((category) => {
       const rows = [];
       for (let index = 0; index < category.keys.length; index += 6) rows.push(category.keys.slice(index, index + 6));
       rows.push([
@@ -78,11 +95,9 @@
         { label: "↶", tooltip: t("math.undo"), command: "undo" },
         { label: "↷", tooltip: t("math.redo"), command: "redo" },
       ]);
-      kb.layouts = [{ label: t(`math.categories.${category.id}`), displayEditToolbar: false, rows }];
-      for (const shortcut of document.querySelectorAll("#math-keyboard-shortcuts button")) {
-        shortcut.setAttribute("aria-pressed", String(shortcut.dataset.category === category.id));
-      }
-    }
+      return { id: `math-keys-${category.id}`, rows };
+    });
+    kb.layouts = [{ displayEditToolbar: false, layers }];
     for (const category of MathKeyboard.categories) {
       const option = document.createElement("option");
       option.value = category.id;
@@ -95,21 +110,24 @@
       shortcut.textContent = label;
       shortcut.dataset.category = id;
       shortcut.setAttribute("aria-label", t(`math.categories.${id}`));
+      // Keep the mathfield connected while tapping a category shortcut.
+      shortcut.addEventListener("pointerdown", (event) => event.preventDefault());
       shortcut.addEventListener("click", () => {
+        if (categorySelect.value === id && kb.visible) {
+          focusField();
+          return;
+        }
         categorySelect.value = id;
         categorySelect.dispatchEvent(new Event("change"));
       });
       document.getElementById("math-keyboard-shortcuts").append(shortcut);
     }
     categorySelect.disabled = false;
-    updateKeyboard = selectCategory;
     categorySelect.addEventListener("change", () => {
-      selectCategory();
+      updateKeyboardShortcuts();
       focusField();
-      kb.show();
-      keyboardButton.setAttribute("aria-pressed", "true");
+      showKeyboard();
     });
-    selectCategory();
     kb.addEventListener("virtual-keyboard-toggle", () => {
       keyboardButton.setAttribute("aria-pressed", String(kb.visible));
     });
@@ -164,7 +182,7 @@
     try {
       if (!field) initialize();
       categorySelect.value = "basic";
-      updateKeyboard();
+      updateKeyboardShortcuts();
       field.value = "";
       refresh();
       focusField();
@@ -173,19 +191,19 @@
         report("unavailable");
       }
       if (matchMedia("(pointer: coarse)").matches) {
-        window.mathVirtualKeyboard.show();
-        keyboardButton.setAttribute("aria-pressed", "true");
+        showKeyboard();
       }
     } catch {
       failure = true;
       report("unavailable");
     }
   });
+  keyboardButton.addEventListener("pointerdown", (event) => event.preventDefault());
   keyboardButton.addEventListener("click", () => {
     if (!field || failure) return;
     focusField();
     if (mathVirtualKeyboard.visible) mathVirtualKeyboard.hide();
-    else mathVirtualKeyboard.show();
+    else showKeyboard();
     keyboardButton.setAttribute("aria-pressed", String(mathVirtualKeyboard.visible));
   });
   display.addEventListener("change", refresh);

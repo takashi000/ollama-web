@@ -10,6 +10,12 @@ const clearBtn = document.getElementById("clear-btn");
 const cancelBtn = document.getElementById("cancel-btn");
 const fileInput = document.getElementById("file-input");
 const attachmentsEl = document.getElementById("attachments");
+const savedFilesEl = document.getElementById("saved-files");
+const savedFileSelect = document.getElementById("saved-file-select");
+const savedFileAttach = document.getElementById("saved-file-attach");
+const savedFileDownload = document.getElementById("saved-file-download");
+const savedFilePreview = document.getElementById("saved-file-preview");
+const savedFilePreviewText = document.getElementById("saved-file-preview-text");
 const sessionListEl = document.getElementById("session-list");
 const newSessionBtn = document.getElementById("new-session-btn");
 const menuBtn = document.getElementById("menu-btn");
@@ -33,6 +39,7 @@ window.addEventListener("error", (event) => {
 
 let currentSessionId = null;
 let currentSession = null;
+let sessionSelectionRequest = 0;
 let pendingFiles = [];
 let abortController = null;
 let currentCapabilities = new Set();
@@ -419,14 +426,21 @@ async function deleteSession(id) {
 
 async function selectSession(id) {
   document.dispatchEvent(new Event("chat-session-change"));
+  const selection = ++sessionSelectionRequest;
   try {
     const res = await fetch(`/api/sessions/${id}`);
     if (!res.ok) throw new Error(res.statusText);
     const session = await res.json();
+    if (selection !== sessionSelectionRequest) return;
+    if (currentSessionId !== session.id) {
+      pendingFiles = [];
+      savedFilesEl.open = false;
+    }
     currentSessionId = session.id;
     currentSession = session;
     stickToBottom = true;
     renderSession();
+    renderAttachments();
     renderSessionList((await (await fetch("/api/sessions")).json()).sessions || []);
   } catch (err) {
     console.error("failed to select session", err);
@@ -589,25 +603,61 @@ function renderAttachments() {
     chip.appendChild(remove);
     attachmentsEl.appendChild(chip);
   }
+  const previous = savedFileSelect.value;
+  const files = currentSession?.files || [];
+  const names = new Map();
+  for (const file of files) names.set(file.name, (names.get(file.name) || 0) + 1);
+  savedFileSelect.replaceChildren();
+  for (const file of files) {
+    const option = document.createElement("option");
+    option.value = file.id;
+    const duplicate = names.get(file.name) > 1;
+    option.textContent = duplicate ? `${file.name} (${file.id.slice(0, 8)})` : file.name;
+    savedFileSelect.appendChild(option);
+  }
+  if (files.some((file) => file.id === previous)) savedFileSelect.value = previous;
+  savedFilesEl.hidden = files.length === 0;
+  updateSavedFileControls();
 }
+
+function updateSavedFileControls() {
+  const id = savedFileSelect.value;
+  const file = currentSession?.files?.find((item) => item.id === id);
+  savedFileAttach.disabled = !id || pendingFiles.some((file) => file.id === id);
+  if (id) savedFileDownload.href = `${_fileContentUrl(id)}?download=1`;
+  else savedFileDownload.removeAttribute("href");
+  const text = file?.category === "document" ? file.text || "" : "";
+  savedFilePreview.hidden = !text;
+  savedFilePreviewText.textContent = text.length > 4000 ? `${text.slice(0, 4000)}\n…` : text;
+}
+
+savedFileSelect.addEventListener("change", updateSavedFileControls);
+savedFileAttach.addEventListener("click", () => {
+  const file = currentSession?.files?.find((item) => item.id === savedFileSelect.value);
+  if (!file || pendingFiles.some((item) => item.id === file.id)) return;
+  pendingFiles.push({ id: file.id, name: file.name });
+  renderAttachments();
+});
 
 async function uploadFiles(files) {
   if (!currentSessionId) {
     await createSession();
   }
   if (!currentSessionId) return;
+  const sessionId = currentSessionId;
 
   const form = new FormData();
   for (const file of files) {
     form.append("files", file);
   }
   try {
-    const res = await csrfFetch(`/api/sessions/${currentSessionId}/files`, {
+    const res = await csrfFetch(`/api/sessions/${sessionId}/files`, {
       method: "POST",
       body: form,
     });
     if (!res.ok) throw new Error(res.statusText);
     const data = await res.json();
+    if (currentSessionId !== sessionId) return;
     for (const f of data.files || []) {
       if (f.error) {
         alert(`${f.name}: ${f.error}`);
@@ -616,7 +666,7 @@ async function uploadFiles(files) {
       pendingFiles.push({ id: f.id, name: f.name });
     }
     renderAttachments();
-    await selectSession(currentSessionId);
+    await selectSession(sessionId);
   } catch (err) {
     console.error("failed to upload files", err);
     alert(t("chat.upload_failed"));

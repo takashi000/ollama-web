@@ -11,6 +11,7 @@ from ollama_web import chat_worker
 from ollama_web.config import settings
 from ollama_web.sessions import SessionStore
 from tests.support.chat_harness import alive, running_app, wait_for
+from tests.support.media import wav_bytes
 from tests.support.pdf_worker import blocked_pdf_worker, crashing_worker
 
 
@@ -112,7 +113,7 @@ def test_worker_transfers_media_without_changing_public_schema(tmp_path):
         assert session["messages"][-1]["attachments"] == [file["id"]]
         assert app.client.get(
             f"/api/sessions/{app.session}/files/{file['id']}/content"
-        ).content == b"fixture audio"
+        ).content == wav_bytes()
         assert "run_id" not in response.text
 
 

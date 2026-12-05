@@ -10,6 +10,7 @@
 - [2. scrape_url](#2-scrape_url)
 - [3. pdf_to_text](#3-pdf_to_text)
 - [4. search_and_fetch](#4-search_and_fetch)
+- [5. attachments](#5-attachments)
 - [ヘルパーモジュール](#ヘルパーモジュール)
 - [レジストリと実行フロー](#レジストリと実行フロー)
 - [ツール結果の切り詰め（truncation）ポリシー](#ツール結果の切り詰めtruncationポリシー)
@@ -19,11 +20,11 @@
 
 ## 概要
 
-ollama-web は LLM（Ollama）にツール呼び出し（function calling）機能を提供するため、4つの標準ツールを組み込んでいます。各ツールは Python の callable として実装され、docstring から Ollama 互換のスキーマが推論されます。MCP 経由で外部ツールを追加することも可能ですが、本ドキュメントでは標準搭載ツールのみを扱います。
+ollama-web は LLM（Ollama）にツール呼び出しを提供します。`attachments` は保存済みファイルがあるチャットで利用できます。標準ツールのスキーマは Python の callable から生成されます。
 
 ツールの登録・実行は [`ToolRegistry`](src/ollama_web/tools/registry.py:17) が担い、チャットループ（[`llm.py`](src/ollama_web/llm.py:1)）経由で LLM から呼び出されます。
 
-`scrape_url` / `pdf_to_text` / `search_and_fetch` は**損失なしページング（継続トークン方式）に対応**しています。本文・メタデータ・継続トークンを含む結果全体をLLM側の上限内に収めてからカーソルを確定します。`web_search` はページング対象外です。
+`scrape_url` / `pdf_to_text` / `search_and_fetch` / `attachments` はページングに対応しています。本文・メタデータ・継続トークンを含む結果全体を LLM 側の上限内に収めてからカーソルを確定します。
 
 標準ツールはすべてテキスト専用です。`web_search` は検索結果の文字列メタデータだけを返し、リンク先の画像を取得しません。`scrape_url` と `search_and_fetch` は HTTP 応答の `Content-Type` が `image/*`、`audio/*`、`video/*` の場合に拒否します。これは CSP の代替ではなく、ツール契約を揃え、バイナリを誤ってテキスト化して LLM へ渡さないためのサーバー側境界です。
 
@@ -35,6 +36,7 @@ ollama-web は LLM（Ollama）にツール呼び出し（function calling）機�
 | `scrape_url` | [`scrape.py`](src/ollama_web/tools/scrape.py:1) | URL のページ本文抽出 | ✅ 文字オフセット |
 | `pdf_to_text` | [`pdf.py`](src/ollama_web/tools/pdf.py:1) | リモート PDF のテキスト抽出 | ✅ ページオフセット |
 | `search_and_fetch` | [`fetch.py`](src/ollama_web/tools/fetch.py:1) | ファイル種別検索＋取得 | ✅ ファイル単位 |
+| `attachments` | [`attachments.py`](../src/ollama_web/tools/attachments.py) | 現在のセッションのファイルを検索・読み取り | ✅ 一覧・本文 |
 
 ---
 
@@ -209,6 +211,20 @@ URL: {url}
 - 不正な `continue_from` トークンは `Invalid continuation token: ...` エラーを返す。
 
 ---
+
+## 5. attachments
+
+| 呼び出し | 動作 |
+|---|---|
+| `attachments(operation="list", name="明細")` | ファイル名の部分一致で、保存済みファイルのメタデータと添付参照を返す。名前を省略すると一覧を返す |
+| `attachments(operation="read", attachment="attachment:<file_id>")` | テキスト・ソースコード・PDF の先頭から本文と範囲を返す |
+| `attachments(operation="read", continue_from="<next_token>")` | 前回の続きから読む。一覧の継続時は `operation="list"` を使う |
+
+チャット送信時のプレビューも同じ読み取り処理で生成します。`has_more: true` があれば、取得したトークンで続きに進めます。ツールで扱えるのは現在のセッションのファイルです。画面で再選択すると、保存済みファイルを同じ ID で添付できます。
+
+### MCP ツールへの添付入力
+
+MCP 設定でサーバー単位の `allowAttachmentInputs` を有効にします。ツールが `inputSchema` のトップレベルの文字列引数に `contentEncoding: "base64"` と `contentMediaType` を宣言している場合、LLM はその引数に添付参照を渡せます。アプリが形式・サイズ・アクセス権を検証し、原本を送信時に変換します。
 
 ## ヘルパーモジュール
 

@@ -17,25 +17,33 @@ def extract_pdf_page(
     page_index: int = 0,
     page_char_offset: int = 0,
     max_size_mb: int | None = None,
+    diagnostics_as_text: bool = True,
 ) -> PageResult:
     """Extract a PDF slice using a page-and-character continuation cursor."""
     start = {"page_index": page_index, "page_char_offset": page_char_offset}
+
+    def diagnostic(message: str) -> PageResult:
+        return PageResult(
+            message if diagnostics_as_text else "", start, start, False,
+            () if diagnostics_as_text else (message,),
+        )
+
     if not data:
-        return PageResult("Empty PDF data.", start, start, False)
+        return diagnostic("Empty PDF data.")
     size_limit_mb = settings.max_fetch_mb if max_size_mb is None else max_size_mb
     if len(data) > size_limit_mb * 1024 * 1024:
-        return PageResult("PDF exceeds the configured size limit.", start, start, False)
+        return diagnostic("PDF exceeds the configured size limit.")
     if page_index < 0 or page_char_offset < 0:
-        return PageResult("Invalid PDF continuation cursor.", start, start, False)
+        return diagnostic("Invalid PDF continuation cursor.")
 
     try:
         reader = PdfReader(stream=io.BytesIO(data))
+        total_pages = len(reader.pages)
     except Exception as exc:  # noqa: BLE001
-        return PageResult(f"Failed to parse PDF: {exc}", start, start, False)
+        return diagnostic(f"Failed to parse PDF: {exc}")
 
-    total_pages = len(reader.pages)
     if page_index > total_pages or (page_index == total_pages and page_char_offset):
-        return PageResult("Invalid PDF continuation cursor.", start, start, False)
+        return diagnostic("Invalid PDF continuation cursor.")
     if page_index == total_pages:
         return PageResult("", start, start, False)
 
@@ -60,7 +68,7 @@ def extract_pdf_page(
             continue
 
         if current_char > len(page_text):
-            return PageResult("Invalid PDF continuation cursor.", start, start, False)
+            return diagnostic("Invalid PDF continuation cursor.")
 
         available = page_text[current_char:]
         take = min(remaining, len(available))
@@ -83,7 +91,7 @@ def extract_pdf_page(
     next_cursor = {"page_index": current_page, "page_char_offset": current_char}
     has_more = current_page < total_pages
     text = "".join(parts)
-    if not text and not warnings and not has_more:
+    if diagnostics_as_text and not text and not warnings and not has_more:
         text = "No text could be extracted from the PDF."
     return PageResult(text, start, next_cursor, has_more, tuple(warnings))
 

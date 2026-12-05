@@ -31,6 +31,7 @@ from ollama_web.mcp import (
 )
 from ollama_web.sessions import SessionStore
 from ollama_web.tools.registry import ToolArtifact, ToolExecutionResult, ToolRegistry
+from tests.support.media import png_bytes, wav_bytes
 
 
 @pytest.fixture
@@ -161,8 +162,8 @@ def test_tool_registry_mcp_tool():
 
 
 def test_mcp_image_and_audio_are_preserved_as_artifacts_not_text():
-    image_data = b"png-bytes"
-    audio_data = b"mp3-bytes"
+    image_data = png_bytes()
+    audio_data = wav_bytes()
     result = CallToolResult(
         content=[
             ImageContent(
@@ -173,7 +174,7 @@ def test_mcp_image_and_audio_are_preserved_as_artifacts_not_text():
             AudioContent(
                 type="audio",
                 data=base64.b64encode(audio_data).decode("ascii"),
-                mimeType="audio/mpeg",
+                mimeType="audio/wav",
             ),
         ]
     )
@@ -188,14 +189,14 @@ def test_mcp_image_and_audio_are_preserved_as_artifacts_not_text():
 
 
 def test_mcp_blob_resource_does_not_leak_base64_into_text():
-    encoded = base64.b64encode(b"audio-bytes").decode("ascii")
+    encoded = base64.b64encode(wav_bytes()).decode("ascii")
     result = CallToolResult(
         content=[
             EmbeddedResource(
                 type="resource",
                 resource=BlobResourceContents(
-                    uri="file:///generated.mp3",
-                    mimeType="audio/mpeg",
+                    uri="file:///generated.wav",
+                    mimeType="audio/wav",
                     blob=encoded,
                 ),
             )
@@ -210,7 +211,7 @@ def test_mcp_blob_resource_does_not_leak_base64_into_text():
 
 
 def test_mcp_artifact_audience_is_preserved():
-    encoded = base64.b64encode(b"image-bytes").decode("ascii")
+    encoded = base64.b64encode(png_bytes()).decode("ascii")
     parsed = _parse_tool_result(
         {
             "content": [
@@ -264,7 +265,7 @@ def test_chat_registry_persists_only_user_visible_mcp_artifacts(tmp_path, monkey
         },
     }
 
-    async def fake_collect():
+    async def fake_collect(config=None):
         return [tool_definition]
 
     artifacts = [
@@ -278,7 +279,7 @@ def test_chat_registry_persists_only_user_visible_mcp_artifacts(tmp_path, monkey
         ),
     ]
 
-    def fake_make_executor(*, artifact_handler=None):
+    def fake_make_executor(config=None, *, artifact_handler=None, **kwargs):
         def executor(full_name, arguments=""):
             assert full_name == tool_name
             for artifact in artifacts:

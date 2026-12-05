@@ -10,14 +10,7 @@ from starlette.datastructures import UploadFile
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 
-from ..sessions import (
-    _AUDIO_MIMES,
-    _IMAGE_MIMES,
-    _IMAGE_SUFFIXES,
-    SessionStore,
-    is_valid_id,
-)
-from ..tools.helper.pdf import extract_pdf_page
+from ..sessions import SessionStore, is_valid_id
 
 logger = logging.getLogger("ollama_web.sessions")
 
@@ -26,17 +19,6 @@ _UPLOAD_CHUNK_SIZE = 1024 * 1024
 
 def _get_store(request: Request) -> SessionStore:
     return cast(SessionStore, request.app.state.session_store)
-
-
-def _is_image_file(name: str, mime: str) -> bool:
-    mime_lower = mime.lower()
-    name_lower = name.lower()
-    if mime_lower in _IMAGE_MIMES:
-        return True
-    for suffix in _IMAGE_SUFFIXES:
-        if name_lower.endswith(suffix):
-            return True
-    return False
 
 
 async def list_sessions(request: Request) -> JSONResponse:
@@ -61,6 +43,7 @@ async def get_session(request: Request) -> JSONResponse:
     session = store.get(session_id)
     if session is None:
         return JSONResponse({"error": "Session not found"}, status_code=404)
+    session["files"] = [file.to_dict() for file in store.list_files(session_id)]
     return JSONResponse(session)
 
 
@@ -128,42 +111,15 @@ async def upload_file(request: Request) -> JSONResponse:
 
         name = getattr(upload_file, "filename", "uploaded-file") or "uploaded-file"
         content_type = getattr(upload_file, "content_type", None) or "application/octet-stream"
-        text = ""
-        if _is_image_file(name, content_type):
-            # Images are passed to capable models via Message.images, not as text.
-            text = ""
-        elif content_type.lower().startswith("audio/"):
-            # Audio is UI-only until Ollama audio input support is explicit.
-            text = ""
-        elif content_type == "application/pdf" or name.lower().endswith(".pdf"):
-            # Store only a bounded preview. The chat-scoped PDF tool reads the
-            # original bytes on demand and exposes the lossless continuation.
-            preview_limit = request.app.state.settings.max_attachment_text_chars
-            text = extract_pdf_page(
-                data,
-                max_chars=preview_limit,
-                max_size_mb=request.app.state.settings.max_upload_mb,
-            ).text
+        try:
+            chat_file = store.add_file(session_id, name, data, content_type, "")
+        except (OSError, ValueError):
+            logger.exception("failed to store uploaded file")
+            results.append({"name": name, "error": "Could not store file"})
         else:
-            # Try decode as text for text-like uploads.
-            try:
-                text = data.decode("utf-8")
-            except UnicodeDecodeError:
-                try:
-                    text = data.decode("cp932")
-                except UnicodeDecodeError:
-                    text = data.decode("utf-8", errors="replace")
+            results.append(chat_file.to_dict())
 
-        chat_file = store.add_file(
-            session_id=session_id,
-            name=name,
-            data=data,
-            mime=content_type,
-            text=text,
-            source="upload",
-        )
-        results.append(chat_file.to_dict())
-
+    await form.close()
     return JSONResponse({"files": results})
 
 
@@ -186,22 +142,20 @@ async def get_file_content(request: Request) -> Response:
     file_id = request.path_params["file_id"]
     if not is_valid_id(session_id) or not is_valid_id(file_id):
         return JSONResponse({"error": "Invalid id"}, status_code=400)
-    chat_file = store.get_file(session_id, file_id)
-    path = store.get_file_path(session_id, file_id)
-    if chat_file is None or path is None:
+    resolved = store.resolve_file(session_id, file_id)
+    if resolved is None:
         return JSONResponse({"error": "File not found"}, status_code=404)
 
-    mime = chat_file.mime.lower()
-    # Trust the stored, allowlisted MIME type rather than the filename.  This
-    # prevents an HTML upload named ``*.png`` from being served inline.
-    if mime not in _IMAGE_MIMES and mime not in _AUDIO_MIMES:
+    chat_file, path = resolved
+    download = request.query_params.get("download") == "1"
+    if not download and not (chat_file.is_image or chat_file.is_audio):
         return JSONResponse({"error": "File is not previewable"}, status_code=415)
 
     return FileResponse(
         path,
-        media_type=mime,
+        media_type="application/octet-stream" if download else chat_file.mime,
         filename=chat_file.name,
-        content_disposition_type="inline",
+        content_disposition_type="attachment" if download else "inline",
         headers={"Cache-Control": "private, no-store"},
     )
 
