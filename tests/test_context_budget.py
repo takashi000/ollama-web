@@ -1,5 +1,6 @@
 """Behavioral coverage for dynamic context budgets and lossless tool pagination."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -192,37 +193,36 @@ def test_impossible_envelope_does_not_return_a_partial_cursor():
         current_result_budget.reset(token)
 
 
-def test_pdf_pages_fit_varying_token_budgets_without_content_loss(monkeypatch):
+def test_pdf_pages_fit_varying_token_budgets_without_content_loss(tmp_path):
     from io import BytesIO
 
     from pypdf import PdfReader
 
-    from ollama_web.tools import pdf as pdf_mod
+    from ollama_web.sessions import SessionStore
+    from ollama_web.tools.attachments import AttachmentAccess, make_attachment_tool
     from tests.test_tools import _make_multipage_pdf
 
     data = _make_multipage_pdf(["PAGE0-" + "A" * 2200, "PAGE1-" + "B" * 1100])
     expected = "\n\n".join(page.extract_text() or "" for page in PdfReader(BytesIO(data)).pages)
-    monkeypatch.setattr(
-        pdf_mod, "fetch_public_bytes", lambda url, timeout=None: (data, url, "application/pdf")
-    )
+    store = SessionStore(tmp_path)
+    session_id = store.create()["id"]
+    file = store.add_file(session_id, "doc.pdf", data, "application/pdf", "")
     registry = ToolRegistry()
-    registry.register(pdf_mod.pdf_to_text)
+    registry.register(make_attachment_tool(AttachmentAccess(store, session_id)))
     collected = []
     token = None
     for index in range(100):
         budget = ResultBudget([450, 900, 1400][index % 3])
         result = registry.execute_detailed(
-            "pdf_to_text",
-            {
-                "url_or_path": "https://example.com/doc.pdf",
-                "continue_from": token,
-                "max_chars": 10000,
+            "attachments",
+            {"operation": "read", "continue_from": token} if token else {
+                "operation": "read", "attachment": f"attachment:{file.id}",
             },
             result_budget=budget,
         ).text
         assert budget.fits(result)
         body, more, token = parse_paged_result(result)
-        collected.append(body)
+        collected.append(json.loads(body)["text"])
         if not more:
             break
     else:

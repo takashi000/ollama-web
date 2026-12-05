@@ -173,6 +173,36 @@ def test_llm_receives_document_text_without_rewriting(tmp_path, monkeypatch):
     assert json.loads(received[-1])["text"] == content
 
 
+@pytest.mark.parametrize("vision", [True, False])
+def test_llm_reopens_saved_image_with_vision_and_context_headroom(tmp_path, monkeypatch, vision):
+    store = SessionStore(tmp_path)
+    session = store.create()["id"]
+    file = store.add_file(session, "swatch.png", png_bytes(), "image/png", "")
+    registry = ToolRegistry()
+    registry.register(make_attachment_tool(AttachmentAccess(store, session)))
+    received = []
+
+    def chat(**kwargs):
+        received.append(kwargs["messages"][-1])
+        if len(received) > 1:
+            return [SimpleNamespace(message=Message(role="assistant", content="ok"))]
+        return [SimpleNamespace(message={"tool_calls": [{"function": {
+            "name": "attachments",
+            "arguments": {"operation": "read", "attachment": f"attachment:{file.id}"},
+        }}]})]
+
+    monkeypatch.setattr(llm, "get_client", lambda host=None: SimpleNamespace(chat=chat))
+    events = list(llm.stream_chat_with_tools(
+        [Message(role="user", content="Read the saved image")],
+        "test-model", registry=registry,
+        capabilities={"tools", "vision"} if vision else {"tools"},
+        model_info={}, options={"num_ctx": 16384},
+    ))
+    assert received[1].role == "tool"
+    assert bool(received[1].images) is vision
+    assert all("media" not in event for event in events if event["type"] == "tool_end")
+
+
 def test_mcp_schema_and_server_permission_control_file_input(tmp_path, monkeypatch):
     store = SessionStore(tmp_path)
     session = store.create()["id"]

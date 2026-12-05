@@ -171,7 +171,7 @@ def create_app() -> Starlette:
     app.state.settings = settings
     app.state.ollama_credentials = OllamaCredentials()
     app.state.session_store = SessionStore(settings.data_dir)
-    app.state.tool_names = ["web_search", "scrape_url", "search_and_fetch", "pdf_to_text"]
+    app.state.tool_names = ["web_search", "scrape_url", "search_and_fetch", "attachments"]
     return app
 
 

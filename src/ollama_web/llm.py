@@ -26,7 +26,7 @@ from .i18n import t
 from .mcp import redact_secrets
 from .ollama_connection import CLOUD_HOST, active_connection, is_cloud_url
 from .prompts import get_prompt
-from .tools.attachments import parse_attachment_token
+from .tools.attachments import READ_TOKEN_PLACEHOLDER, parse_attachment_token
 from .tools.helper.image import resize_image
 from .tools.helper.pagination import (
     PageSizeError,
@@ -35,6 +35,7 @@ from .tools.helper.pagination import (
     parse_paged_result,
     parse_token,
 )
+from .tools.helper.safe_http import normalize_http_url
 from .tools.registry import ToolExecutionResult, ToolRegistry, default_registry
 
 # Marker that separates a paged tool result's body from its page-info footer.
@@ -43,7 +44,17 @@ _PAGE_INFO_MARKER = "\n---page-info---"
 
 
 def _safe_tool_arguments(arguments: Any) -> Any:
-    return redact_secrets(arguments)
+    redacted = redact_secrets(arguments)
+    if isinstance(redacted, dict):
+        for key in ("url", "url_or_path"):
+            if isinstance(value := redacted.get(key), str):
+                try:
+                    redacted[key] = str(normalize_http_url(value).copy_with(query=None))
+                except ValueError:
+                    redacted[key] = "[URL]"
+        if "continue_from" in redacted:
+            redacted["continue_from"] = "[continuation]"
+    return redacted
 
 
 def _safe_tool_result(result: str) -> str:
@@ -258,7 +269,10 @@ def _paged_source_key(name: str, arguments: Any) -> tuple[str, str]:
             pass
     if name == "attachments":
         operation = arguments.get("operation")
-        source = arguments.get("name" if operation == "list" else "attachment") or ""
+        source = (
+            arguments.get("name") if operation == "list"
+            else arguments.get("attachment") or arguments.get("url")
+        ) or ""
         return name, f"{operation}:{str(source).casefold() if operation == 'list' else source}"
     source = arguments.get("url_or_path", arguments.get("url", "unknown"))
     return name, str(source)
@@ -269,8 +283,12 @@ def _page_metadata_fits(name: str, args: Any, budget: ResultBudget) -> bool:
     if not isinstance(args, dict):
         return True  # Argument validation remains the registry's responsibility.
     try:
-        source = _paged_source_key(name, args)[1]
-        token = args.get("continue_from") or make_token(name, source, 1)
+        token = args.get("continue_from")
+        if not token:
+            if name == "attachments" and args.get("operation") == "read":
+                token = READ_TOKEN_PLACEHOLDER
+            else:
+                token = make_token(name, _paged_source_key(name, args)[1], 1)
         envelope = format_paged_result("x", has_more=True, next_token=token)
         return budget.fits(envelope)
     except (PageSizeError, ValueError):
@@ -498,7 +516,7 @@ def stream_chat_with_tools(
             args = call.get("arguments", {})
             paged_source = _paged_source_key(name, args)
             is_builtin_paged = name in {
-                "attachments", "scrape_url", "pdf_to_text", "search_and_fetch",
+                "attachments", "scrape_url", "search_and_fetch",
             }
             batch_reserve -= notice_cost
             envelope_cost = (
@@ -547,19 +565,28 @@ def stream_chat_with_tools(
                     continue
                 if artifact.kind == "image":
                     image_cost = math.ceil(IMAGE_TOKENS * budget.factor)
-                    if "vision" in caps and result_budget.tokens > image_cost:
+                    remaining = budget.available(
+                        messages, effective_tools, batch_reserve + envelope_cost,
+                        limit_page=name != "attachments",
+                    ).tokens - (len(image_values) + 1) * image_cost
+                    if "vision" in caps and remaining > 0:
                         processed = resize_image(artifact.data, name=artifact.name)
                         image_values.append(OllamaImage(value=processed))
                         result_budget = ResultBudget(
-                            result_budget.tokens - image_cost,
+                            min(result_budget.tokens, remaining),
                             budget.factor,
                         )
                     else:
-                        key = (
-                            "mcp_image_artifact_notice"
-                            if "vision" not in caps
-                            else "image_budget_notice"
-                        )
+                        if name == "attachments":
+                            key = (
+                                "vision_unsupported_attachment" if "vision" not in caps
+                                else "attachment_image_budget_notice"
+                            )
+                        else:
+                            key = (
+                                "mcp_image_artifact_notice" if "vision" not in caps
+                                else "image_budget_notice"
+                            )
                         notices.append(get_prompt(key, lang=language))
                 elif artifact.kind == "audio":
                     notices.append(get_prompt("mcp_audio_artifact_notice", lang=language))
@@ -579,7 +606,9 @@ def stream_chat_with_tools(
                     paged_source = _paged_source_key(name, {**args, "continue_from": next_token})
                 outstanding_paged_sources.add(paged_source)
             elif is_builtin_paged and not skipped and not (
-                name == "attachments" and text.startswith('{"error":')
+                name == "attachments" and (
+                    text.startswith('{"error":') or '"cache_hit":true' in text
+                )
             ):
                 outstanding_paged_sources.discard(paged_source)
             combined_text = text + ("\n\n" + notice_text if notice_text else "")

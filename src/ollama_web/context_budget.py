@@ -195,13 +195,14 @@ class ContextBudget:
         return self.input_limit - self.input_tokens(messages, tools)
 
     def available(
-        self, messages: Sequence[Any], tools: Sequence[Any], notice_reserve: int = 0
+        self, messages: Sequence[Any], tools: Sequence[Any], notice_reserve: int = 0,
+        *, limit_page: bool = True,
     ) -> ResultBudget:
         notification_reserve = self.text_tokens(self.notification_text) + MESSAGE_TOKENS
         headroom = self.headroom(messages, tools) - notice_reserve - notification_reserve
         # Size individual pages automatically so one source cannot fill the context at once.
         page_size = max(1, self.context.capacity // 20)
-        tokens = max(0, min(page_size, headroom))
+        tokens = max(0, min(page_size, headroom) if limit_page else headroom)
         return ResultBudget(tokens, self.factor)
 
     def add_result(self, message: Any) -> None:

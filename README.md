@@ -213,6 +213,8 @@ When an MCP tool returns an image or audio item, its base64 payload is separated
 
 The built-in `web_search`, `scrape_url`, and `search_and_fetch` tools are text-only. Search results do not trigger image downloads, and the latter two tools reject image, audio, and video responses. See [Multimedia processing design](docs/multimedia.md) for the boundaries and rationale.
 
+Ask the assistant to find a file from the current chat by name, reopen a saved image, or read a public file URL. The `attachments` tool saves URL originals once per session and reads document continuations from local storage. Vision-capable models can receive images. Audio and binary originals can be passed to compatible MCP tools when the receiving server's attachment permissions allow it.
+
 Example MCP servers for testing are provided under `scripts/`.
 
 ```bash

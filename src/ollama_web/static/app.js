@@ -10,12 +10,6 @@ const clearBtn = document.getElementById("clear-btn");
 const cancelBtn = document.getElementById("cancel-btn");
 const fileInput = document.getElementById("file-input");
 const attachmentsEl = document.getElementById("attachments");
-const savedFilesEl = document.getElementById("saved-files");
-const savedFileSelect = document.getElementById("saved-file-select");
-const savedFileAttach = document.getElementById("saved-file-attach");
-const savedFileDownload = document.getElementById("saved-file-download");
-const savedFilePreview = document.getElementById("saved-file-preview");
-const savedFilePreviewText = document.getElementById("saved-file-preview-text");
 const sessionListEl = document.getElementById("session-list");
 const newSessionBtn = document.getElementById("new-session-btn");
 const menuBtn = document.getElementById("menu-btn");
@@ -434,7 +428,6 @@ async function selectSession(id) {
     if (selection !== sessionSelectionRequest) return;
     if (currentSessionId !== session.id) {
       pendingFiles = [];
-      savedFilesEl.open = false;
     }
     currentSessionId = session.id;
     currentSession = session;
@@ -603,41 +596,7 @@ function renderAttachments() {
     chip.appendChild(remove);
     attachmentsEl.appendChild(chip);
   }
-  const previous = savedFileSelect.value;
-  const files = currentSession?.files || [];
-  const names = new Map();
-  for (const file of files) names.set(file.name, (names.get(file.name) || 0) + 1);
-  savedFileSelect.replaceChildren();
-  for (const file of files) {
-    const option = document.createElement("option");
-    option.value = file.id;
-    const duplicate = names.get(file.name) > 1;
-    option.textContent = duplicate ? `${file.name} (${file.id.slice(0, 8)})` : file.name;
-    savedFileSelect.appendChild(option);
-  }
-  if (files.some((file) => file.id === previous)) savedFileSelect.value = previous;
-  savedFilesEl.hidden = files.length === 0;
-  updateSavedFileControls();
 }
-
-function updateSavedFileControls() {
-  const id = savedFileSelect.value;
-  const file = currentSession?.files?.find((item) => item.id === id);
-  savedFileAttach.disabled = !id || pendingFiles.some((file) => file.id === id);
-  if (id) savedFileDownload.href = `${_fileContentUrl(id)}?download=1`;
-  else savedFileDownload.removeAttribute("href");
-  const text = file?.category === "document" ? file.text || "" : "";
-  savedFilePreview.hidden = !text;
-  savedFilePreviewText.textContent = text.length > 4000 ? `${text.slice(0, 4000)}\n…` : text;
-}
-
-savedFileSelect.addEventListener("change", updateSavedFileControls);
-savedFileAttach.addEventListener("click", () => {
-  const file = currentSession?.files?.find((item) => item.id === savedFileSelect.value);
-  if (!file || pendingFiles.some((item) => item.id === file.id)) return;
-  pendingFiles.push({ id: file.id, name: file.name });
-  renderAttachments();
-});
 
 async function uploadFiles(files) {
   if (!currentSessionId) {

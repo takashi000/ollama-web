@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import re
+import secrets
 import shutil
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import RLock
 from typing import Any, cast
 
 from .config import settings
@@ -17,6 +20,10 @@ from .i18n import t
 from .tools.helper.pdf import extract_pdf_page
 
 _UUID_HEX_RE = re.compile(r"^[0-9a-f]{32}$")
+_REMOTE_SESSION_LIMIT = 100 * 1024 * 1024
+_REMOTE_TOTAL_LIMIT = 1024 * 1024 * 1024
+_REMOTE_MAX_FILES = 512
+_REMOTE_MAX_ALIASES = 32
 
 
 def _now() -> str:
@@ -26,6 +33,10 @@ def _now() -> str:
 def is_valid_id(value: str) -> bool:
     """Return whether a route id is a generated UUID hex string."""
     return bool(_UUID_HEX_RE.fullmatch(value))
+
+
+def _url_digest(secret: str, url: str) -> str:
+    return hmac.digest(secret.encode(), url.encode(), "sha256").hex()
 
 
 @dataclass
@@ -74,6 +85,10 @@ class ChatFile:
         """Return whether the stored metadata identifies an audio file."""
         return self.kind == "audio"
 
+    @property
+    def is_remote(self) -> bool:
+        return self.source in {"url", "fetch"}
+
 
 @dataclass
 class ChatMessage:
@@ -109,6 +124,82 @@ class SessionStore:
         self.data_dir = Path(data_dir or settings.data_dir).resolve()
         self.sessions_dir = self.data_dir / "sessions"
         self.sessions_dir.mkdir(parents=True, exist_ok=True)
+        self._remote_lock = RLock()
+        self._remote_owners: dict[str, tuple[object, str]] = {}
+
+    def find_url_file(self, session_id: str, url: str) -> ChatFile | None:
+        session = self._file_session(session_id)
+        if session is not None and (secret := session.get("_url_index_secret")):
+            key = _url_digest(secret, url)
+            for entry in session.get("files", []):
+                if key in entry.get("url_keys", []):
+                    return self.get_file(session_id, entry["id"])
+        return None
+
+    def reserve_url_import(self, session_id: str, owner: object, epoch: str = "") -> bool:
+        with self._remote_lock:
+            session = self.get(session_id)
+            if session is None or session.get("_file_epoch", "") != epoch:
+                raise ValueError("Session changed while importing the URL")
+            if session_id in self._remote_owners:
+                return False
+            if "_url_index_secret" not in session:
+                session["_url_index_secret"] = secrets.token_hex(32)
+                self._save(session_id, session)
+            self._remote_owners[session_id] = (owner, epoch)
+            return True
+
+    def release_url_import(self, session_id: str, owner: object) -> None:
+        with self._remote_lock:
+            reserved = self._remote_owners.get(session_id)
+            if reserved is not None and reserved[0] is owner:
+                del self._remote_owners[session_id]
+
+    def save_url_file(
+        self, session_id: str, owner: object, name: str, data: bytes | None,
+        source: str, urls: tuple[str, ...],
+    ) -> ChatFile:
+        with self._remote_lock:
+            session = self.get(session_id)
+            if session is None or self._remote_owners.get(session_id) != (
+                owner, session.get("_file_epoch", ""),
+            ):
+                raise ValueError("Session changed while importing the URL")
+            if source not in {"url", "fetch"} or not urls:
+                raise ValueError("Invalid remote file metadata")
+            keys = tuple(_url_digest(session["_url_index_secret"], url) for url in urls)
+            for url in urls:
+                if existing := self.find_url_file(session_id, url):
+                    entry = next(f for f in session["files"] if f["id"] == existing.id)
+                    aliases = list(dict.fromkeys([*entry["url_keys"], *keys]))
+                    if len(aliases) > _REMOTE_MAX_ALIASES:
+                        raise ValueError("Remote file URL alias limit exceeded")
+                    if aliases != entry["url_keys"]:
+                        entry["url_keys"] = aliases
+                        self.save(session)
+                    return existing
+            if data is None:
+                raise ValueError("Saved remote file is unavailable")
+            if len(data) > settings.max_fetch_mb * 1024 * 1024:
+                raise ValueError("Remote file exceeds the size limit")
+            records = [f for f in session["files"] if f.get("url_keys")]
+            if len(records) >= _REMOTE_MAX_FILES:
+                raise ValueError("Session remote file count exceeded")
+            this_size = sum(max(f["size"], 1024) for f in records)
+            charge = max(len(data), 1024)
+            if this_size + charge > _REMOTE_SESSION_LIMIT:
+                raise ValueError("Session remote file quota exceeded")
+            total = this_size
+            for item in self.list_sessions():
+                if item["id"] != session_id:
+                    other = self.get(item["id"])
+                    if other is not None:
+                        total += sum(
+                            max(f["size"], 1024) for f in other["files"] if f.get("url_keys")
+                        )
+            if total + charge > _REMOTE_TOTAL_LIMIT:
+                raise ValueError("Application remote file quota exceeded")
+            return self.add_file(session_id, name, data, "", "", source, url_keys=keys)
 
     def _session_dir(self, session_id: str) -> Path:
         return self.sessions_dir / session_id
@@ -267,6 +358,8 @@ class SessionStore:
         mime: str,
         text: str,
         source: str = "upload",
+        *,
+        url_keys: tuple[str, ...] = (),
     ) -> ChatFile:
         session = self.get(session_id)
         if session is None:
@@ -305,7 +398,10 @@ class SessionStore:
         )
         try:
             file_path.write_bytes(data)
-            session["files"].append(chat_file.to_dict())
+            entry = chat_file.to_dict()
+            if url_keys:
+                entry["url_keys"] = list(dict.fromkeys(url_keys))
+            session["files"].append(entry)
             self.save(session)
         except OSError:
             file_path.unlink(missing_ok=True)
@@ -416,6 +512,8 @@ class SessionStore:
             pass
         session["messages"] = []
         session["files"] = []
+        session["_file_epoch"] = uuid.uuid4().hex
+        session.pop("_url_index_secret", None)
         session["updated_at"] = _now()
         session.pop("token_count", None)
         self._save(session_id, session)

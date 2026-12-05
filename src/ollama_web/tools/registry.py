@@ -9,7 +9,6 @@ from typing import Any
 
 from ..context_budget import ResultBudget, current_result_budget
 from .fetch import search_and_fetch
-from .pdf import pdf_to_text
 from .scrape import scrape_url
 from .search import web_search
 
@@ -147,6 +146,8 @@ class ToolRegistry:
         """Execute a named tool without flattening a structured result."""
         func = self.get(name)
         if func is None:
+            if name == "pdf_to_text":
+                return json.dumps({"error": "Use attachments read to reopen the file or URL."})
             return json.dumps({"error": f"Unknown tool: {name}"})
 
         if isinstance(arguments, str):
@@ -173,7 +174,6 @@ def default_registry() -> ToolRegistry:
     reg.register(web_search)
     reg.register(scrape_url)
     reg.register(search_and_fetch)
-    reg.register(pdf_to_text)
     return reg
 
 

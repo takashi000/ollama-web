@@ -4,7 +4,7 @@ window.TOOLS = [
   { name: "web_search", i18n_key: "tools.web_search" },
   { name: "scrape_url", i18n_key: "tools.scrape_url" },
   { name: "search_and_fetch", i18n_key: "tools.search_and_fetch" },
-  { name: "pdf_to_text", i18n_key: "tools.pdf_to_text" },
+  { name: "attachments", i18n_key: "tools.attachments" },
 ];
 
 window.toolLabel = function toolLabel(name) {

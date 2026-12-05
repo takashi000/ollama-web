@@ -100,8 +100,8 @@ def scrape_url(url: str, max_chars: int | None = None, continue_from: str | None
             data, url, content_type = fetch_public_bytes(url, timeout=settings.scrape_timeout)
         except UnsafeURL as exc:
             return f"Blocked URL: {exc}"
-        except Exception as exc:  # noqa: BLE001
-            return f"Failed to fetch {url}: {exc}"
+        except Exception:  # noqa: BLE001
+            return "Failed to fetch the remote page."
 
         media_type = content_type.split(";", 1)[0].strip().lower()
         if media_type.startswith(("image/", "audio/", "video/")):

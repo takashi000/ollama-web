@@ -30,11 +30,17 @@ from ..ollama_connection import OllamaConnection, connection_from_request
 from ..prompts import get_prompt
 from ..sessions import SessionStore, is_valid_id
 from ..settings_store import load_app_settings
-from ..tools.attachments import AttachmentAccess, describe_file, make_attachment_tool
-from ..tools.fetch import pop_fetched_files
+from ..tools.attachments import (
+    AttachmentAccess,
+    cached_url_result,
+    describe_file,
+    make_attachment_tool,
+)
+from ..tools.fetch import search_originals
 from ..tools.helper.image import resize_image
-from ..tools.pdf import make_session_pdf_tool
+from ..tools.helper.pagination import parse_token
 from ..tools.registry import ToolArtifact, ToolRegistry, default_registry
+from ..tools.remote_originals import RemoteOriginals
 
 logger = logging.getLogger("ollama_web.chat")
 
@@ -76,36 +82,69 @@ def _parse_messages(raw: list[dict[str, Any]]) -> list[Message]:
 
 
 async def _build_registry(
-    session_id: str | None, store: SessionStore | None = None
+    session_id: str | None, store: SessionStore | None = None,
+    user_messages: list[str] | None = None,
 ) -> ToolRegistry:
     """Return a registry with built-in tools and any configured MCP tools."""
     reg = default_registry()
-    access = AttachmentAccess(store, session_id) if session_id and store is not None else None
-
+    remote = (
+        RemoteOriginals(store, session_id, user_messages or ())
+        if session_id and store is not None and store.get(session_id) is not None else None
+    )
     original = reg.get("search_and_fetch")
-    if original is not None and session_id is not None:
+    if remote is not None:
+        access = AttachmentAccess(remote.store, remote.session_id, remote)
+        reg.register(make_attachment_tool(access))
+        scrape = reg.get("scrape_url")
+        search = reg.get("web_search")
 
-        @functools.wraps(original)
-        def wrapped(*args: Any, **kwargs: Any) -> Any:
-            sig = inspect.signature(original)
-            bound = sig.bind(*args, **kwargs)
-            bound.arguments["session_id"] = session_id
-            return original(*bound.args, **bound.kwargs)
+        if original is not None:
 
-        reg._tools["search_and_fetch"] = wrapped  # noqa: SLF001
+            @functools.wraps(original)
+            def fetch_with_session(*args: Any, **kwargs: Any) -> Any:
+                bound = inspect.signature(original).bind(*args, **kwargs)
+                bound.arguments["session_id"] = remote.session_id
+                token = search_originals.set(remote)
+                try:
+                    return original(*bound.args, **bound.kwargs)
+                finally:
+                    search_originals.reset(token)
 
-    if access is not None:
+            reg.register(fetch_with_session)
 
-        def load_pdf_attachment(file_id: str) -> bytes | None:
-            reference = f"attachment:{file_id}"
-            chat_file = access.get(reference)
-            if chat_file is not None and chat_file.kind == "pdf":
-                return access.read_bytes(reference, expected_mime="application/pdf")
-            return None
+        if search is not None:
 
-        reg._tools["pdf_to_text"] = make_session_pdf_tool(load_pdf_attachment)  # noqa: SLF001
-        if access.store.list_files(access.session_id):
-            reg.register(make_attachment_tool(access))
+            @functools.wraps(search)
+            def search_with_provenance(*args: Any, **kwargs: Any) -> Any:
+                results = search(*args, **kwargs)
+                if isinstance(results, list):
+                    remote.allow_search_results(
+                        item["href"] for item in results
+                        if isinstance(item, dict) and isinstance(item.get("href"), str)
+                    )
+                return results
+
+            reg.register(search_with_provenance)
+
+        if scrape is not None:
+
+            @functools.wraps(scrape)
+            def scrape_unless_saved(*args: Any, **kwargs: Any) -> Any:
+                bound = inspect.signature(scrape).bind(*args, **kwargs)
+                url = bound.arguments.get("url")
+                continuation = bound.arguments.get("continue_from")
+                try:
+                    if continuation:
+                        url = parse_token(continuation, "scrape_url")["url"]
+                    if isinstance(url, str) and (saved := remote.find(url)):
+                        return cached_url_result(saved)
+                except ValueError:
+                    pass  # The scrape tool handles invalid arguments and tokens.
+                return scrape(*args, **kwargs)
+
+            reg.register(scrape_unless_saved)
+    else:
+        access = None
 
     mcp_config = load_mcp_config(store.data_dir if store is not None else None)
     try:
@@ -198,7 +237,7 @@ def _attachment_context(
             if budget and "read" in info["operations"]
             else ""
         )
-        if len(body) > budget:
+        if not isinstance(body, str) or len(body) > budget:
             body = ""
         block = f"{opening}\n{body}{closing}"
         parts.append(block)
@@ -477,7 +516,11 @@ async def _chat_event_stream(
         if not any(getattr(m, "role", None) == "system" for m in messages):
             messages.insert(0, Message(role="system", content=system_prompt))
 
-        registry = await _build_registry(session_id, store)
+        registry = await _build_registry(session_id, store, [
+            message.content or "" for message in session_messages if message.role == "user"
+        ] + [
+            user_content for message in raw_messages[-1:] if message.get("role", "user") == "user"
+        ])
 
         total_image_bytes = sum(
             len(img.value) for img in (getattr(messages[-1], "images", None) or [])
@@ -506,19 +549,6 @@ async def _chat_event_stream(
             if event.get("type") == "done":
                 event.setdefault("num_ctx", num_ctx)
                 sent_done = True
-            if event.get("type") == "tool_end":
-                # A worker's fetched-file cache is request-local. Transfer each
-                # completed tool's files before continuing to another round.
-                if session_id:
-                    for fetched_file in pop_fetched_files(session_id):
-                        store.add_file(
-                            session_id,
-                            fetched_file["name"],
-                            fetched_file["data"],
-                            fetched_file["mime"],
-                            fetched_file["text"],
-                            source="fetch",
-                        )
             yield event
 
     except Exception as exc:  # noqa: BLE001

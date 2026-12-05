@@ -76,7 +76,7 @@ def test_default_registry_has_tools():
     reg = default_registry()
     assert "web_search" in reg.names
     assert "scrape_url" in reg.names
-    assert "pdf_to_text" in reg.names
+    assert "pdf_to_text" not in reg.names
     assert "search_and_fetch" in reg.names
 
 
@@ -281,7 +281,7 @@ def test_scrape_url_rejects_media_content(content_type):
 
 
 # ---------------------------------------------------------------------------
-# pdf_to_text tests (pagination)
+# PDF fixtures and pagination
 # ---------------------------------------------------------------------------
 
 
@@ -311,160 +311,6 @@ def _make_multipage_pdf(page_texts: list[str]) -> bytes:
     buf = BytesIO()
     writer.write(buf)
     return buf.getvalue()
-
-
-def test_pdf_to_text_only_https_supported():
-    """Local paths are rejected (regression)."""
-    from ollama_web.tools.pdf import pdf_to_text
-
-    result = pdf_to_text("/local/path.pdf")
-    assert "Only http(s) PDF URLs are supported." in result
-
-
-def test_pdf_to_text_continue_from_invalid_token():
-    """Invalid continuation token returns an error."""
-    from ollama_web.tools.pdf import pdf_to_text
-
-    result = pdf_to_text("https://example.com/doc.pdf", continue_from="bad-token")
-    assert "Invalid continuation token" in result
-    assert "restart_from_beginning: false" in result
-    assert "required_action: reuse_latest_next_token" in result
-
-
-def test_pdf_to_text_rejects_negative_page_character_cursor():
-    from ollama_web.tools.pdf import pdf_to_text
-
-    token = make_token(
-        "pdf_to_text",
-        "https://example.com/doc.pdf",
-        0,
-        page_index=0,
-        page_char_offset=-1,
-    )
-    result = pdf_to_text("https://example.com/doc.pdf", continue_from=token)
-    assert "Invalid continuation token" in result
-
-
-def test_pdf_to_text_pagination_roundtrip(monkeypatch):
-    """Real PDF pagination reconstructs long pages and documents over 25 pages."""
-    from pypdf import PdfReader
-
-    from ollama_web.tools import pdf as pdf_mod
-
-    pages = [f"PAGE{i:02d}-" + ("X" * (7000 if i == 0 else 80)) for i in range(30)]
-    data = _make_multipage_pdf(pages)
-    expected = "\n\n".join((page.extract_text() or "") for page in PdfReader(BytesIO(data)).pages)
-
-    # Patch fetch_public_bytes to return dummy bytes.
-    monkeypatch.setattr(
-        pdf_mod,
-        "fetch_public_bytes",
-        lambda url, timeout=None: (data, url, "application/pdf"),
-    )
-
-    collected = ""
-    token = None
-    for _ in range(50):
-        result = pdf_mod.pdf_to_text(
-            "https://example.com/doc.pdf" if token is None else "",
-            max_chars=8000,
-            continue_from=token,
-        )
-        # max_chars counts source characters; PDF page separators are also returned.
-        assert len(parse_paged_result(result)[0]) <= 8000 + 2 * len(pages)
-        body_text, has_more, token = parse_paged_result(result)
-        assert "next_token_is_latest:" not in body_text
-        if has_more:
-            assert "resume_tool: pdf_to_text" in result
-            assert "next_token_is_latest: true" in result
-            assert "supersedes_previous_tokens: true" in result
-            assert "resume_with_continue_from_only: true" in result
-            assert "preserve_next_token_on_tool_limit: true" in result
-        else:
-            assert "resume_tool:" not in result
-        collected += body_text
-        if not has_more:
-            break
-    assert collected == expected
-
-
-def test_pdf_to_text_continuation_token_source_is_authoritative(monkeypatch):
-    """A continuation restores its URL and does not require url_or_path."""
-    from ollama_web.tools import pdf as pdf_mod
-
-    data = _make_multipage_pdf(["SOURCE-" + "S" * 9000])
-    fetched: list[str] = []
-
-    def fake_fetch(url: str, timeout=None):
-        fetched.append(url)
-        return data, url, "application/pdf"
-
-    monkeypatch.setattr(pdf_mod, "fetch_public_bytes", fake_fetch)
-    first = pdf_mod.pdf_to_text("https://example.com/source.pdf")
-    _, has_more, token = parse_paged_result(first)
-    assert has_more is True
-    assert token is not None
-
-    resumed = pdf_mod.pdf_to_text(continue_from=token)
-    body, _, _ = parse_paged_result(resumed)
-    assert body
-    assert fetched == [
-        "https://example.com/source.pdf",
-        "https://example.com/source.pdf",
-    ]
-
-    # Even a conflicting argument cannot redirect a valid continuation.
-    pdf_mod.pdf_to_text("https://attacker.example/wrong.pdf", continue_from=token)
-    assert fetched[-1] == "https://example.com/source.pdf"
-
-
-def test_pdf_to_text_ollama_schema_allows_token_only_continuation():
-    from ollama._utils import convert_function_to_tool
-
-    from ollama_web.tools.pdf import pdf_to_text
-
-    schema = convert_function_to_tool(pdf_to_text).function.parameters
-    assert "url_or_path" not in (schema.required or [])
-    assert "continue_from" not in (schema.required or [])
-
-
-def test_session_pdf_tool_reads_original_bytes_and_is_session_scoped(tmp_path):
-    from pypdf import PdfReader
-
-    from ollama_web.sessions import SessionStore
-    from ollama_web.tools.pdf import make_session_pdf_tool
-
-    data = _make_multipage_pdf(["FIRST-" + "A" * 7000, "SECOND-" + "B" * 200])
-    expected = "\n\n".join((page.extract_text() or "") for page in PdfReader(BytesIO(data)).pages)
-    store = SessionStore(tmp_path)
-    session = store.create()
-    other_session = store.create()
-    chat_file = store.add_file(
-        session["id"],
-        "document.pdf",
-        data,
-        "application/pdf",
-        "legacy truncated preview",
-    )
-    tool = make_session_pdf_tool(lambda file_id: store.get_file_data(session["id"], file_id))
-
-    token = None
-    collected = ""
-    for _ in range(10):
-        result = tool(
-            f"attachment:{chat_file.id}" if token is None else "",
-            continue_from=token,
-        )
-        body, has_more, token = parse_paged_result(result)
-        collected += body
-        if not has_more:
-            break
-
-    assert collected == expected
-    other_tool = make_session_pdf_tool(
-        lambda file_id: store.get_file_data(other_session["id"], file_id)
-    )
-    assert "unavailable" in other_tool(f"attachment:{chat_file.id}").lower()
 
 
 def test_search_and_fetch_pdf_pagination_is_lossless_and_persists_once(monkeypatch):
@@ -609,12 +455,14 @@ def test_uploaded_pdf_can_be_resumed_from_original_file(tmp_path, monkeypatch):
     assert len(uploaded["text"]) <= settings.max_attachment_text_chars
 
     registry = asyncio.run(_build_registry(session_id, app.state.session_store))
-    first = registry.execute("pdf_to_text", {"url_or_path": f"attachment:{uploaded['id']}"})
+    first = registry.execute(
+        "attachments", {"operation": "read", "attachment": f"attachment:{uploaded['id']}"},
+    )
     _, has_more, token = parse_paged_result(first)
     assert has_more is True
     resumed = registry.execute(
-        "pdf_to_text",
-        {"url_or_path": f"attachment:{uploaded['id']}", "continue_from": token},
+        "attachments",
+        {"operation": "read", "continue_from": token},
     )
     assert "unavailable" not in resumed.lower()
 

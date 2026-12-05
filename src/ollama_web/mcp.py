@@ -212,6 +212,8 @@ def validate_mcp_server_config(
     validate_mcp_server_name(name)
     if type(server.get("allowAttachmentInputs", False)) is not bool:
         raise ValueError("allowAttachmentInputs must be a boolean")
+    if type(server.get("allowUrlAttachmentInputs", False)) is not bool:
+        raise ValueError("allowUrlAttachmentInputs must be a boolean")
     if _is_stdio(server):
         validate_stdio_server(server, data_dir)
     elif _is_http(server):
@@ -807,9 +809,13 @@ def present_mcp_attachment_tool(
         parameter.pop("minLength", None)
         parameter.pop("pattern", None)
         original = parameter.get("description", "")
+        scope = (
+            "" if server.get("allowUrlAttachmentInputs") is True
+            else " This server can receive uploaded files and MCP artifacts only."
+        )
         parameter["description"] = (
             f"Pass the exact attachment:<file_id> reference for a saved {mime} file. "
-            f"The app sends the file data. {original}"
+            f"The app sends the file data.{scope} {original}"
         ).rstrip()
     return exposed
 
@@ -826,6 +832,7 @@ def _has_attachment_reference(value: Any) -> bool:
 
 def _resolve_attachment_arguments(
     access: AttachmentAccess, tool: dict[str, Any], arguments: dict[str, Any],
+    *, allow_remote: bool = False,
 ) -> tuple[dict[str, Any], tuple[str, ...]]:
     resolved = dict(arguments)
     payloads = []
@@ -837,6 +844,11 @@ def _resolve_attachment_arguments(
         parameter = parameters.get(name)
         if parameter is None or not isinstance(value, str):
             raise ValueError("MCP argument does not accept an attachment reference")
+        file = access.get(value)
+        if file is None:
+            raise ValueError("Attachment is unavailable in this session")
+        if file.is_remote and not allow_remote:
+            raise ValueError("MCP server cannot receive URL attachments")
         max_length = parameter.get("maxLength")
         max_bytes = remaining_bytes
         if type(max_length) is int and max_length >= 0:
@@ -900,6 +912,7 @@ def make_mcp_executor(
             try:
                 resolved, payloads = _resolve_attachment_arguments(
                     attachment_access, definitions.get(full_name, {}), parsed_args,
+                    allow_remote=server.get("allowUrlAttachmentInputs") is True,
                 )
             except ValueError as exc:
                 return ToolExecutionResult(json.dumps({"error": str(exc)}))

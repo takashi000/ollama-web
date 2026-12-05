@@ -56,9 +56,32 @@ class _WorkerStore(SessionStore):
         mime: str,
         text: str,
         source: str = "upload",
+        *,
+        url_keys: tuple[str, ...] = (),
     ) -> ChatFile:
+        if url_keys:
+            raise ValueError("Remote files require a reservation")
         self.connection.send(("file", (session_id, name, data, mime, text, source)))
         return cast(ChatFile, self.connection.recv())
+
+    def _url_request(self, operation: str, *arguments: object) -> Any:
+        self.connection.send((operation, arguments))
+        success, value = self.connection.recv()
+        if not success:
+            raise ValueError(value)
+        return value
+
+    def reserve_url_import(self, session_id: str, owner: object, epoch: str = "") -> bool:
+        return bool(self._url_request("url_reserve", session_id))
+
+    def release_url_import(self, session_id: str, owner: object) -> None:
+        self._url_request("url_release", session_id)
+
+    def save_url_file(
+        self, session_id: str, owner: object, name: str, data: bytes | None,
+        source: str, urls: tuple[str, ...],
+    ) -> ChatFile:
+        return cast(ChatFile, self._url_request("url_save", session_id, name, data, source, urls))
 
 
 def _child(connection: Connection, stop: Any, runtime: Settings,
@@ -118,7 +141,7 @@ def _child(connection: Connection, stop: Any, runtime: Settings,
 class _WindowsJob:
     """Kill-on-close containment, including MCP grandchildren (Windows only)."""
 
-    def __init__(self, pid: int) -> None:
+    def __init__(self, pid: int, *, memory_bytes: int | None = None) -> None:
         import ctypes
         from ctypes import wintypes
 
@@ -157,6 +180,9 @@ class _WindowsJob:
         try:
             limits = ExtendedLimits()
             limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            if memory_bytes is not None:
+                limits.basic.flags |= 0x100  # JOB_OBJECT_LIMIT_PROCESS_MEMORY
+                limits.process_memory = memory_bytes
             if not kernel.SetInformationJobObject(self.handle, 9, ctypes.byref(limits),
                                                   ctypes.sizeof(limits)):
                 raise cast(Any, ctypes).WinError(cast(Any, ctypes).get_last_error())
@@ -267,6 +293,7 @@ async def worker_events(
     )
     job = None
     started = False
+    url_owner = object()
     try:
         process.start()
         started = True
@@ -289,6 +316,25 @@ async def worker_events(
                     if value[0] != session_id or not session_id or store.get(session_id) is None:
                         raise ValueError("Generated file belongs to an unavailable session")
                     parent.send(store.add_file(*value))
+                elif kind in {"url_reserve", "url_release", "url_save"}:
+                    try:
+                        result: ChatFile | bool | None
+                        if not session_id or value[0] != session_id or snapshot is None:
+                            raise ValueError("Remote file belongs to an unavailable session")
+                        if kind == "url_reserve":
+                            result = store.reserve_url_import(
+                                session_id, url_owner, snapshot.get("_file_epoch", ""),
+                            )
+                        elif kind == "url_release":
+                            store.release_url_import(session_id, url_owner)
+                            result = None
+                        else:
+                            result = store.save_url_file(session_id, url_owner, *value[1:])
+                        parent.send((True, result))
+                    except ValueError as exc:
+                        parent.send((False, str(exc)))
+                    except OSError:
+                        parent.send((False, "Could not store the remote file"))
                 elif kind == "finished":
                     finished = True
             elif not process.is_alive():
@@ -305,6 +351,8 @@ async def worker_events(
         # Cancelled ASGI scopes must still finish cleanup. Never drain late output.
         with anyio.CancelScope(shield=True):
             stop.set()
+            if session_id:
+                store.release_url_import(session_id, url_owner)
             # Commit the accepted prefix before waiting for worker teardown, so
             # an immediately submitted next request sees the partial answer.
             if before_close is not None:

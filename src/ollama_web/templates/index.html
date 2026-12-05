@@ -65,18 +65,6 @@
     <main id="chat"></main>
 
     <div id="attachments"></div>
-    <details id="saved-files" hidden>
-      <summary>{{ t('chat.saved_files') }}</summary>
-      <div class="saved-file-controls">
-        <select id="saved-file-select" aria-label="{{ t('chat.saved_files') }}"></select>
-        <button id="saved-file-attach" type="button">{{ t('chat.attach_file') }}</button>
-        <a id="saved-file-download">{{ t('chat.download_file') }}</a>
-      </div>
-      <details id="saved-file-preview" hidden>
-        <summary>{{ t('chat.file_preview') }}</summary>
-        <pre id="saved-file-preview-text"></pre>
-      </details>
-    </details>
 
     <p id="math-editor-load-status" role="status" hidden></p>
     <form id="input-form">

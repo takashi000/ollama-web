@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import hmac
+import json
 import logging
 import mimetypes
 import re
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..config import settings
 from ..context_budget import standalone_result_limit
@@ -23,6 +26,11 @@ from .helper.pdf import extract_pdf_page, legacy_pdf_offset_to_cursor
 from .helper.safe_http import fetch_public_bytes
 from .scrape import extract_readable_text
 from .search import web_search
+
+if TYPE_CHECKING:
+    from .remote_originals import RemoteOriginals
+
+search_originals: ContextVar[RemoteOriginals | None] = ContextVar("search_originals", default=None)
 
 _FetchedFile = dict[str, Any]
 
@@ -188,6 +196,13 @@ def search_and_fetch(
     # --- Pagination resume path ---
     if continue_from:
         try:
+            if (remote := search_originals.get()) is not None:
+                payload_token, separator, signature = continue_from.rpartition(".")
+                if not separator or not hmac.compare_digest(
+                    signature, _fetch_signature(payload_token, remote.session_id),
+                ):
+                    return "Use search_and_fetch again or reopen a saved file with attachments."
+                continue_from = payload_token
             payload = parse_token(continue_from, _TOOL_NAME)
         except ValueError as exc:
             return f"Invalid continuation token: {exc}"
@@ -292,7 +307,18 @@ def _render_file_page(
     p = get_prompts().get("fetch", {})
 
     try:
-        data, content_type = _fetch_bytes(url)
+        remote = search_originals.get()
+        if remote is None:
+            data, content_type = _fetch_bytes(url)
+            attachment = None
+        else:
+            saved, _ = remote.acquire(url, source="fetch")
+            original = remote.store.get_file_data(remote.session_id, saved.id)
+            if original is None:
+                raise ValueError("Saved remote file is unavailable")
+            data = original
+            content_type = saved.mime
+            attachment = f"attachment:{saved.id}"
         media_type = content_type.split(";", 1)[0].strip().lower()
         if media_type.startswith(("image/", "audio/", "video/")):
             raise ValueError(f"unsupported media content type: {media_type}")
@@ -301,7 +327,8 @@ def _render_file_page(
         # the whole pagination chain.
         body = (
             f"=== {p['candidate']} {file_idx + 1} ===\n"
-            f"URL: {url}\n{p['title']}: {title}\n{p['status']}: {p['fetch_failed']} ({exc})\n"
+            f"URL: {url.split('?')[0]}\n{p['title']}: {title}\n"
+            f"{p['status']}: {p['fetch_failed']} ({exc if remote is None else 'unavailable'})\n"
         )
         has_more = file_idx + 1 < len(matched)
         cursor = {
@@ -324,14 +351,18 @@ def _render_file_page(
     name = Path(httpx.URL(url).path or f"file.{ft}").name
     prefix = (
         f"=== {p['candidate']} {file_idx + 1} ===\n"
-        f"URL: {url}\n"
-        f"{p['title']}: {title}\n"
+        f"URL: {url.split('?')[0]}\n"
+        + (f"Attachment: {attachment}\n" if attachment else "")
+        + f"{p['title']}: {title}\n"
         f"{p['type']}: {mime}\n"
         f"{p['size']}: {len(data)} bytes\n"
         f"{p['separator']}\n"
     )
 
     if ft == "pdf":
+        from .helper.pdf_worker import pdf_deadline, run_pdf_worker
+
+        deadline = pdf_deadline()
         if legacy_pdf_offset is not None:
             try:
                 pdf_page_index, pdf_page_char_offset = legacy_pdf_offset_to_cursor(
@@ -339,15 +370,25 @@ def _render_file_page(
                 )
             except Exception as exc:  # noqa: BLE001
                 return f"Invalid continuation token: {exc}"
-        preview = extract_pdf_page(data, max_chars=min(per_file_chars, 1000)).text
+        preview = (
+            extract_pdf_page(data, max_chars=min(per_file_chars, 1000)).text
+            if remote is None else ""
+        )
 
         def page_factory(body_budget: int) -> PageResult:
-            source_page = extract_pdf_page(
-                data,
-                max_chars=body_budget,
-                page_index=pdf_page_index,
-                page_char_offset=pdf_page_char_offset,
-            )
+            cursor_args = {
+                "max_chars": body_budget, "page_index": pdf_page_index,
+                "page_char_offset": pdf_page_char_offset,
+            }
+            if remote is None:
+                source_page = extract_pdf_page(
+                    data, max_chars=body_budget, page_index=pdf_page_index,
+                    page_char_offset=pdf_page_char_offset,
+                )
+            else:
+                source_page = PageResult(**json.loads(run_pdf_worker(data, {
+                    "action": "search_page", "cursor": cursor_args,
+                }, deadline=deadline)))
             if source_page.has_more:
                 next_cursor = {
                     "file_idx": file_idx,
@@ -411,7 +452,7 @@ def _render_file_page(
                 has_more,
             )
 
-    if session_id:
+    if session_id and remote is None:
         store_fetched_file(session_id, name, data, mime, preview, url)
 
     try:
@@ -444,7 +485,7 @@ def _render_file_page(
 def _make_fetch_token(matched: list[dict[str, str]], cursor: dict[str, int], file_type: str) -> str:
     file_idx = cursor["file_idx"]
     url = matched[file_idx].get("href", "") if file_idx < len(matched) else "completed"
-    return make_token(
+    token = make_token(
         _TOOL_NAME,
         url,
         cursor["file_offset"],
@@ -455,3 +496,11 @@ def _make_fetch_token(matched: list[dict[str, str]], cursor: dict[str, int], fil
         pdf_page_char_offset=cursor["pdf_page_char_offset"],
         file_type=file_type,
     )
+    if (remote := search_originals.get()) is not None:
+        return f"{token}.{_fetch_signature(token, remote.session_id)}"
+    return token
+
+
+def _fetch_signature(token: str, session_id: str) -> str:
+    data = f"search_and_fetch\0{session_id}\0{token}".encode()
+    return hmac.digest(settings.secret_key.encode(), data, "sha256").hex()

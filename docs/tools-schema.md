@@ -8,9 +8,8 @@
 - [ツール一覧](#ツール一覧)
 - [1. web_search](#1-web_search)
 - [2. scrape_url](#2-scrape_url)
-- [3. pdf_to_text](#3-pdf_to_text)
-- [4. search_and_fetch](#4-search_and_fetch)
-- [5. attachments](#5-attachments)
+- [3. search_and_fetch](#3-search_and_fetch)
+- [4. attachments](#4-attachments)
 - [ヘルパーモジュール](#ヘルパーモジュール)
 - [レジストリと実行フロー](#レジストリと実行フロー)
 - [ツール結果の切り詰め（truncation）ポリシー](#ツール結果の切り詰めtruncationポリシー)
@@ -20,13 +19,13 @@
 
 ## 概要
 
-ollama-web は LLM（Ollama）にツール呼び出しを提供します。`attachments` は保存済みファイルがあるチャットで利用できます。標準ツールのスキーマは Python の callable から生成されます。
+ollama-web は LLM（Ollama）にツール呼び出しを提供します。`attachments` はファイルが未保存のセッションから利用できます。標準ツールのスキーマは Python の callable から生成されます。
 
 ツールの登録・実行は [`ToolRegistry`](src/ollama_web/tools/registry.py:17) が担い、チャットループ（[`llm.py`](src/ollama_web/llm.py:1)）経由で LLM から呼び出されます。
 
-`scrape_url` / `pdf_to_text` / `search_and_fetch` / `attachments` はページングに対応しています。本文・メタデータ・継続トークンを含む結果全体を LLM 側の上限内に収めてからカーソルを確定します。
+`scrape_url` / `search_and_fetch` / `attachments` はページングに対応しています。本文・メタデータ・継続トークンを含む結果全体を LLM 側の上限内に収めてからカーソルを確定します。
 
-標準ツールはすべてテキスト専用です。`web_search` は検索結果の文字列メタデータだけを返し、リンク先の画像を取得しません。`scrape_url` と `search_and_fetch` は HTTP 応答の `Content-Type` が `image/*`、`audio/*`、`video/*` の場合に拒否します。これは CSP の代替ではなく、ツール契約を揃え、バイナリを誤ってテキスト化して LLM へ渡さないためのサーバー側境界です。
+`web_search`、`scrape_url`、`search_and_fetch` はテキストを返します。`attachments` では形式に応じて文書の本文、画像入力、またはファイルのメタデータを返します。
 
 ## ツール一覧
 
@@ -34,9 +33,8 @@ ollama-web は LLM（Ollama）にツール呼び出しを提供します。`atta
 |----------|--------------|------|----------------|
 | `web_search` | [`search.py`](../src/ollama_web/tools/search.py) | DDGS または Ollama による Web 検索 | ❌ 対象外 |
 | `scrape_url` | [`scrape.py`](src/ollama_web/tools/scrape.py:1) | URL のページ本文抽出 | ✅ 文字オフセット |
-| `pdf_to_text` | [`pdf.py`](src/ollama_web/tools/pdf.py:1) | リモート PDF のテキスト抽出 | ✅ ページオフセット |
 | `search_and_fetch` | [`fetch.py`](src/ollama_web/tools/fetch.py:1) | ファイル種別検索＋取得 | ✅ ファイル単位 |
-| `attachments` | [`attachments.py`](../src/ollama_web/tools/attachments.py) | 現在のセッションのファイルを検索・読み取り | ✅ 一覧・本文 |
+| `attachments` | [`attachments.py`](../src/ollama_web/tools/attachments.py) | セッション内のファイルを検索・参照し、公開 URL の原本を取り込む | ✅ 一覧・本文 |
 
 ---
 
@@ -124,42 +122,7 @@ next_token: {token}
 
 ---
 
-## 3. pdf_to_text
-
-- **実装**: [`pdf_to_text()`](src/ollama_web/tools/pdf.py:10)
-- **依存**: [`extract_pdf_page()`](src/ollama_web/tools/helper/pdf.py:12)（[`pypdf`](https://pypdf.readthedocs.io/) 使用）
-
-### スキーマ
-
-| パラメータ | 型 | 必須 | デフォルト | 説明 |
-|------------|----|------|------------|------|
-| `url_or_path` | `str \| None` | 初回のみ | `None` | 初回取得用のHTTP(S) PDF URL。チャット内では現在のセッションの `attachment:<file_id>` も利用可能。`continue_from` 指定時はトークンから復元されるため省略可能。任意のローカルパスは拒否 |
-| `max_chars` | `int \| None` | ❌ | [`settings.fetch_max_chars`](src/ollama_web/config.py:52) (=8000) | 1ページあたりの返却文字数上限 |
-| `continue_from` | `str \| None` | ❌ | `None` | 同じPDFの直前の戻り値にある `next_token`。PDFソースと次の開始位置を復元して続きページを取得 |
-
-### 戻り値
-
-`str` — 1ページ分のテキスト、またはエラーメッセージ。続きがある場合はページ情報フッターに加え、最新トークンが以前の同一PDF用トークンを置き換えること、上限到達時は最終回答へそのまま残すこと、次回は `continue_from` 単独で再開できることを示すPDF専用メタデータが付与される。このメタデータは会話言語に依存しない固定キーと真偽値で表現し、本文の連結結果には含まれない。
-
-### 制約
-
-- 通常は **`http://` / `https://` のみサポート**。チャット内のセッションスコープ付きラッパーだけが `attachment:<file_id>` を解決する。
-- [`extract_pdf_page()`](src/ollama_web/tools/helper/pdf.py:12) 側の制約:
-  - [`settings.max_fetch_mb`](src/ollama_web/config.py:53) (=10MB) 超過時は `"PDF exceeds the configured size limit."`
-  - 1回あたり [`settings.max_pdf_pages`](src/ollama_web/config.py:54) (=25) ページまで処理するが、26ページ目以降は継続可能
-  - `(page_index, page_char_offset)` から再開し、ページ途中の未返却文字を次回返す
-  - `max_chars` は要求上限で、結果全体を動的な推定トークン予算内に収めるため本文が短くなる場合がある
-
-### 処理フロー
-
-1. `continue_from` があれば、`url_or_path` の有無や値にかかわらずトークンから `(url, page_index, page_char_offset)` を復元
-2. PDF を全件取得・解析
-3. カーソル位置から、結果全体の上限内で実際に返せる文字数だけ抽出
-4. 未返却文字または残りページがあれば、その直後を指す `next_token` とPDF専用の再開指示を付与
-
----
-
-## 4. search_and_fetch
+## 3. search_and_fetch
 
 - **実装**: [`search_and_fetch()`](src/ollama_web/tools/fetch.py:130)
 - **依存**: [`web_search()`](src/ollama_web/tools/search.py:10)、[`fetch_public_bytes()`](src/ollama_web/tools/helper/safe_http.py:72)、[`extract_pdf_page()`](src/ollama_web/tools/helper/pdf.py:12)、[`scrape_url()`](src/ollama_web/tools/scrape.py:11)
@@ -212,27 +175,34 @@ URL: {url}
 
 ---
 
-## 5. attachments
+## 4. attachments
 
 | 呼び出し | 動作 |
 |---|---|
 | `attachments(operation="list", name="明細")` | ファイル名の部分一致で、保存済みファイルのメタデータと添付参照を返す。名前を省略すると一覧を返す |
-| `attachments(operation="read", attachment="attachment:<file_id>")` | テキスト・ソースコード・PDF の先頭から本文と範囲を返す |
+| `attachments(operation="read", attachment="attachment:<file_id>")` | 保存済み原本を形式に応じて開く |
+| `attachments(operation="read", url="<公開 URL>")` | 初回は原本を保存して開く。既知の URL なら保存済み参照と続き方を返す |
 | `attachments(operation="read", continue_from="<next_token>")` | 前回の続きから読む。一覧の継続時は `operation="list"` を使う |
 
-チャット送信時のプレビューも同じ読み取り処理で生成します。`has_more: true` があれば、取得したトークンで続きに進めます。ツールで扱えるのは現在のセッションのファイルです。画面で再選択すると、保存済みファイルを同じ ID で添付できます。
+`read` には `attachment`、`url`、`continue_from` のいずれか一つを指定します。テキストとソースコードは文字位置、PDF はページ番号とページ内文字位置を署名付きトークンに含めます。文書の続きはローカル原本から取得します。画像は対応モデルの画像入力、音声とその他のバイナリはメタデータを返します。旧 `pdf_to_text` の呼び出しには `attachments` で開き直す案内を返します。
+
+### URL 取り込みの境界
+
+- 初回の `attachments` 取り込みは、現在のセッションのユーザーメッセージか、現在のターンの `web_search` の構造化結果から得た URL に限定します。
+- アプリは初期 URL と最終 URL をセッション内の同じ原本に紐づけます。別名は HMAC で保存し、キャッシュ済みの URL は `attachments`、`scrape_url`、`search_and_fetch` でネットワーク取得を繰り返しません。`search_and_fetch` のチャット用トークンもセッションに紐づけます。
+- 既定の取得上限は1原本10 MiB、セッション100 MiB、アプリ全体1 GiBです。セッション当たり512原本、原本当たり32 URL まで記録します。リモート PDF は別プロセスで解析し、ページ上限に加え、8秒の実行時間と384 MiBのメモリ上限を適用します。実行環境の OS 権限はアプリと共通です。
 
 ### MCP ツールへの添付入力
 
-MCP 設定でサーバー単位の `allowAttachmentInputs` を有効にします。ツールが `inputSchema` のトップレベルの文字列引数に `contentEncoding: "base64"` と `contentMediaType` を宣言している場合、LLM はその引数に添付参照を渡せます。アプリが形式・サイズ・アクセス権を検証し、原本を送信時に変換します。
+MCP 設定でサーバー単位の `allowAttachmentInputs` を有効にします。URL 由来の原本には `allowUrlAttachmentInputs` も必要です。ツールが `inputSchema` のトップレベルの文字列引数に `contentEncoding: "base64"` と `contentMediaType` を宣言している場合、LLM はその引数に添付参照を渡せます。アプリがセッション・形式・サイズ・サーバー権限を検証し、原本を送信時に変換します。
 
 ## ヘルパーモジュール
 
 ### safe_http.py
 
 - **実装**: [`safe_http.py`](src/ollama_web/tools/helper/safe_http.py:1)
-- [`validate_public_http_url()`](src/ollama_web/tools/helper/safe_http.py:34): SSRF 保護。`http(s)` のみ許可、localhost/プライベートIP/メタデータIP（`169.254.169.254`）を拒否、DNS 解決後の IP も検証
-- [`fetch_public_bytes()`](src/ollama_web/tools/helper/safe_http.py:72): ストリーミング取得。最大6回のリダイレクト追跡、`Content-Length` および実サイズで [`settings.max_fetch_mb`](src/ollama_web/config.py:53) (=10MB) を超える場合は拒否
+- [`safe_http.py`](../src/ollama_web/tools/helper/safe_http.py) は HTTP/HTTPS の標準ポートへの直接接続を扱い、DNS が返す全アドレスを検証してから接続先 IP を固定します。HTTPS は元のホスト名で証明書を検証します。
+- リダイレクト先も各ホップで検証し、HTTPS から HTTP への降格を拒否します。DNS から応答を読み終えるまでの時間と、受信・展開後の両方のサイズを制限します。Ollama の Web Fetch を設定した場合のページ取得は、引き続き設定済みのプロバイダーへ委譲します。
 
 ### helper/pdf.py
 
@@ -267,7 +237,7 @@ flowchart LR
     D -->|register| E[web_search]
     D -->|register| F[scrape_url]
     D -->|register| G[search_and_fetch]
-    D -->|register| H[pdf_to_text]
+    B -->|session| H[attachments]
     B -->|MCP| I[collect_mcp_tools]
     I --> D
     A --> J[llm.astream_chat_with_tools]

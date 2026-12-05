@@ -59,7 +59,9 @@ def alive(pid):
 
 
 class Harness:
-    def __init__(self, directory, mode="llm", mcp=None, real_host=None, model=None):
+    def __init__(
+        self, directory, mode="llm", mcp=None, real_host=None, model=None, remote_files=None,
+    ):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.mode = mode
@@ -67,6 +69,7 @@ class Harness:
         self.entered = threading.Event()
         self.release = threading.Event()
         self.requests = []
+        self.remote_requests = []
         self.response = "done"
         self.marker = self.directory / "mcp-events.jsonl"
         harness = self
@@ -86,6 +89,14 @@ class Harness:
                     pass
 
             def do_GET(self):
+                if remote_files is not None and self.path in remote_files:
+                    harness.remote_requests.append(self.path)
+                    data = remote_files[self.path]
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
                 self.answer({"models": [{"model": harness.model, "name": harness.model}]})
 
             def do_POST(self):
@@ -104,6 +115,22 @@ class Harness:
                     return
                 harness.requests.append(body)
                 harness.entered.set()
+                if request_mode == "remote-attachment":
+                    last = body["messages"][-1]
+                    if last["role"] == "user":
+                        url = re.search(r"http://files\.fixture\.example/\S+", last["content"])[0]
+                        args = {"operation": "read", "url": url}
+                    elif token := re.search(r"next_token: (\S+)", last["content"]):
+                        args = {"operation": "read", "continue_from": token[1]}
+                    else:
+                        self.answer({
+                            "message": {"role": "assistant", "content": "done"}, "done": True,
+                        })
+                        return
+                    self.answer({"message": {"role": "assistant", "tool_calls": [
+                        {"function": {"name": "attachments", "arguments": args}},
+                    ]}, "done": True})
+                    return
                 if request_mode in {"llm", "stream"}:
                     if request_mode == "stream":
                         self.send_response(200)
@@ -202,12 +229,16 @@ class Harness:
             "PYTHONPATH": str(ROOT / "src"),
         }
         self.output = (self.directory / "app-output.log").open("w", encoding="utf-8")
+        app_module = "ollama_web.app:app"
+        if remote_files is not None:
+            env["TEST_REMOTE_FIXTURE_PORT"] = str(self.external.server_port)
+            app_module = "tests.support.remote_app:app"
         self.process = subprocess.Popen(
             [
                 sys.executable,
                 "-m",
                 "uvicorn",
-                "ollama_web.app:app",
+                app_module,
                 "--host",
                 "127.0.0.1",
                 "--port",

@@ -33,27 +33,24 @@ def login(page, app):
     page.locator("#model-select option").first.wait_for(state="attached")
 
 
-def test_reselect_saved_file_uses_original_id(tmp_path, browser_page):
+def test_saved_files_panel_is_removed_and_new_upload_still_attaches(tmp_path, browser_page):
     from playwright.sync_api import expect
 
     page = browser_page
     with running_app(tmp_path / "app", mode="normal") as app:
-        upload = app.client.post(
+        app.client.post(
             f"/api/sessions/{app.session}/files", headers=app.headers,
             files={"files": ("saved.txt", b"saved document", "text/plain")},
-        )
-        file_id = upload.json()["files"][0]["id"]
+        ).raise_for_status()
         login(page, app)
         page.locator(f'[data-id="{app.session}"]').click()
-        page.locator("#saved-files > summary").click()
-        expect(page.locator("#saved-file-select")).to_have_value(file_id)
-        expect(page.locator("#saved-file-download")).to_have_attribute(
-            "href", f"/api/sessions/{app.session}/files/{file_id}/content?download=1",
-        )
-        page.locator("#saved-file-preview > summary").click()
-        expect(page.locator("#saved-file-preview-text")).to_have_text("saved document")
-        page.locator("#saved-file-attach").click()
-        expect(page.locator("#attachments")).to_contain_text("saved.txt")
+        expect(page.locator("#saved-files")).to_have_count(0)
+        with page.expect_response("**/api/sessions/*/files") as uploaded:
+            page.locator('input[type="file"]').set_input_files({
+                "name": "new.txt", "mimeType": "text/plain", "buffer": b"new document",
+            })
+        file_id = uploaded.value.json()["files"][0]["id"]
+        expect(page.locator("#attachments")).to_contain_text("new.txt")
         with page.expect_request("**/api/chat") as request:
             page.locator("#send-btn").click()
         assert request.value.post_data_json["file_ids"] == [file_id]

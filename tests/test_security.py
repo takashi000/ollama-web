@@ -87,14 +87,6 @@ def test_private_urls_are_blocked() -> None:
         raise AssertionError(f"URL should have been blocked: {url}")
 
 
-def test_pdf_to_text_does_not_read_local_paths(workspace_tmp: Path) -> None:
-    from ollama_web.tools.pdf import pdf_to_text
-
-    secret = workspace_tmp / "secret.pdf"
-    secret.write_bytes(b"%PDF-1.4\n")
-    assert pdf_to_text(str(secret)) == "Only http(s) PDF URLs are supported."
-
-
 def test_frontend_uses_local_sanitizer_and_no_cdn() -> None:
     html = Path("src/ollama_web/templates/index.html").read_text(encoding="utf-8")
     app_js = Path("src/ollama_web/static/app.js").read_text(encoding="utf-8")
@@ -201,9 +193,7 @@ def test_file_content_does_not_inline_non_media(workspace_tmp: Path, monkeypatch
     download = client.get(
         f"/api/sessions/{session['id']}/files/{disguised_html.id}/content?download=1"
     )
-    assert download.content == b"<script>alert(1)</script>"
-    assert download.headers["content-disposition"].startswith("attachment")
-    assert download.headers["content-type"] == "application/octet-stream"
+    assert download.status_code == 415
 
 
 def test_uploaded_audio_is_playable_but_excluded_from_attachment_text(

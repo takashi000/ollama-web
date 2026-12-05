@@ -44,6 +44,8 @@ async def get_session(request: Request) -> JSONResponse:
     if session is None:
         return JSONResponse({"error": "Session not found"}, status_code=404)
     session["files"] = [file.to_dict() for file in store.list_files(session_id)]
+    session.pop("_file_epoch", None)
+    session.pop("_url_index_secret", None)
     return JSONResponse(session)
 
 
@@ -147,15 +149,14 @@ async def get_file_content(request: Request) -> Response:
         return JSONResponse({"error": "File not found"}, status_code=404)
 
     chat_file, path = resolved
-    download = request.query_params.get("download") == "1"
-    if not download and not (chat_file.is_image or chat_file.is_audio):
+    if not (chat_file.is_image or chat_file.is_audio):
         return JSONResponse({"error": "File is not previewable"}, status_code=415)
 
     return FileResponse(
         path,
-        media_type="application/octet-stream" if download else chat_file.mime,
+        media_type=chat_file.mime,
         filename=chat_file.name,
-        content_disposition_type="attachment" if download else "inline",
+        content_disposition_type="inline",
         headers={"Cache-Control": "private, no-store"},
     )
 
@@ -168,4 +169,5 @@ async def clear_messages(request: Request) -> JSONResponse:
     session = store.clear_messages(session_id)
     if session is None:
         return JSONResponse({"error": "Session not found"}, status_code=404)
+    session.pop("_file_epoch", None)
     return JSONResponse({"cleared": True, "session": session})

@@ -79,6 +79,16 @@
     attachmentInput.className = "mcp-allow-attachments";
     attachmentInput.checked = server.allowAttachmentInputs === true;
     attachmentLabel.append(attachmentInput, ` ${t("mcp.allow_attachment_inputs")}`);
+    const urlAttachmentLabel = document.createElement("label");
+    const urlAttachmentInput = document.createElement("input");
+    urlAttachmentInput.type = "checkbox";
+    urlAttachmentInput.className = "mcp-allow-url-attachments";
+    urlAttachmentInput.checked = server.allowUrlAttachmentInputs === true;
+    urlAttachmentInput.disabled = !attachmentInput.checked;
+    urlAttachmentLabel.append(urlAttachmentInput, ` ${t("mcp.allow_url_attachment_inputs")}`);
+    attachmentInput.addEventListener("change", () => {
+      urlAttachmentInput.disabled = !attachmentInput.checked;
+    });
 
     function wrapField(label, control, required) {
       const wrap = document.createElement("label");
@@ -147,10 +157,12 @@
     typeSelect.addEventListener("change", () => {
       server = isHttp ? { url: "" } : { command: "" };
       attachmentInput.checked = false;
+      urlAttachmentInput.checked = false;
+      urlAttachmentInput.disabled = true;
       renderFields();
     });
 
-    card.append(header, typeSelect, fieldsEl, attachmentLabel);
+    card.append(header, typeSelect, fieldsEl, attachmentLabel, urlAttachmentLabel);
     renderFields();
     return card;
   }
@@ -164,6 +176,9 @@
     const server = {};
     if (card.querySelector(".mcp-allow-attachments").checked) {
       server.allowAttachmentInputs = true;
+      if (card.querySelector(".mcp-allow-url-attachments").checked) {
+        server.allowUrlAttachmentInputs = true;
+      }
     }
 
     for (const field of fields) {
