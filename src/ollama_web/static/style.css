@@ -29,6 +29,10 @@ body {
   overflow: hidden;
 }
 
+body:not(.login-page) {
+  height: 100dvh;
+}
+
 #sidebar {
   width: 260px;
   min-width: 260px;
