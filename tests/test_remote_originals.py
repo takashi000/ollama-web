@@ -13,7 +13,6 @@ from threading import Event
 import pytest
 from pypdf import PdfReader
 
-from ollama_web import mcp
 from ollama_web.config import settings
 from ollama_web.routes.chat import _build_registry
 from ollama_web.sessions import SessionStore
@@ -208,24 +207,6 @@ def test_remote_media_and_binary_route_to_expected_input(tmp_path, monkeypatch, 
         assert "text" not in metadata
     assert metadata["kind"] == kind
     assert access.read_bytes(metadata["attachment"]) == data
-
-
-def test_remote_mcp_permission_is_independent(tmp_path):
-    store = SessionStore(tmp_path)
-    session = store.create()["id"]
-    upload = store.add_file(session, "a.txt", b"hello", "", "", "upload")
-    remote = store.add_file(session, "a.txt", b"hello", "", "", "fetch")
-    access = AttachmentAccess(store, session)
-    tool = {"function": {"parameters": {"type": "object", "properties": {"data": {
-        "type": "string", "contentEncoding": "base64", "contentMediaType": "text/plain",
-    }}}}}
-    for file in (upload, remote):
-        arguments = {"data": f"attachment:{file.id}"}
-        assert mcp._resolve_attachment_arguments(access, tool, arguments, allow_remote=True)[0] == {
-            "data": "aGVsbG8=",
-        }
-    with pytest.raises(ValueError, match="URL attachments"):
-        mcp._resolve_attachment_arguments(access, tool, {"data": f"attachment:{remote.id}"})
 
 
 @pytest.mark.parametrize("url", [

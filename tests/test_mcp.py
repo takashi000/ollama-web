@@ -86,8 +86,12 @@ def test_mcp_config_api(client):
             "fs": {
                 "command": sys.executable,
                 "args": ["mcp_servers/calc_server.py"],
+                "allowAgentRunFiles": False,
             },
-            "remote": {"url": "http://127.0.0.1:9000/mcp", "timeout": 60},
+            "remote": {
+                "url": "http://127.0.0.1:9000/mcp", "timeout": 60,
+                "allowAttachmentInputs": True, "allowAgentRunFiles": True,
+            },
         }
     }
     res = client.put(
@@ -98,7 +102,9 @@ def test_mcp_config_api(client):
     assert res.status_code == 200
     data = res.json()
     assert data["mcpServers"]["fs"]["command"] == sys.executable
+    assert data["mcpServers"]["fs"]["allowAgentRunFiles"] is False
     assert data["mcpServers"]["remote"]["timeout"] == 60.0
+    assert data["mcpServers"]["remote"]["allowAgentRunFiles"] is True
 
     res = client.get("/api/mcp/servers")
     assert res.json() == data
@@ -112,6 +118,18 @@ def test_mcp_config_api_rejects_unknown_fields(client):
         headers={"X-CSRF-Token": client.csrf},
     )
     assert res.status_code == 400
+
+
+def test_mcp_config_api_rejects_non_boolean_agent_files_setting(client):
+    res = client.put(
+        "/api/mcp/servers",
+        json={"mcpServers": {"remote": {
+            "url": "http://127.0.0.1:9000/mcp", "allowAgentRunFiles": "true",
+        }}},
+        headers={"X-CSRF-Token": client.csrf},
+    )
+    assert res.status_code == 400
+    assert "allowAgentRunFiles must be a boolean" in res.text
 
 
 def test_mcp_config_api_requires_transport(client):

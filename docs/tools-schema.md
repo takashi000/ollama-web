@@ -192,9 +192,15 @@ URL: {url}
 - アプリは初期 URL と最終 URL をセッション内の同じ原本に紐づけます。別名は HMAC で保存し、キャッシュ済みの URL は `attachments`、`scrape_url`、`search_and_fetch` でネットワーク取得を繰り返しません。`search_and_fetch` のチャット用トークンもセッションに紐づけます。
 - 既定の取得上限は1原本10 MiB、セッション100 MiB、アプリ全体1 GiBです。セッション当たり512原本、原本当たり32 URL まで記録します。リモート PDF は別プロセスで解析し、ページ上限に加え、8秒の実行時間と384 MiBのメモリ上限を適用します。実行環境の OS 権限はアプリと共通です。
 
-### MCP ツールへの添付入力
+### MCP ツールへの添付入力（ollama-web 独自拡張）
 
-MCP 設定でサーバー単位の `allowAttachmentInputs` を有効にします。URL 由来の原本には `allowUrlAttachmentInputs` も必要です。ツールが `inputSchema` のトップレベルの文字列引数に `contentEncoding: "base64"` と `contentMediaType` を宣言している場合、LLM はその引数に添付参照を渡せます。アプリがセッション・形式・サイズ・サーバー権限を検証し、原本を送信時に変換します。
+このファイル添付方式は **`ollama-web` 独自の拡張仕様**です。モデルが指定する添付参照 `attachment:<file_id>` を、`ollama-web` が送信権限を確認したうえでファイル名と原本データに変換します。変換後の引数は MCP 標準の `tools/call` で渡します。
+
+設定済みの MCP サーバーで `allowAttachmentInputs` と `allowAgentRunFiles` を有効にします。どちらも既定値は `false` です。URL 由来の原本を送る場合は `allowUrlAttachmentInputs` も有効にします。
+
+この拡張に対応する MCP ツールは、`files` に `[{name, data_base64}]` を受け取ります。LLM は `files: ["attachment:<file_id>"]` を指定し、アプリが現在のセッションで原本と保存名を解決します。ファイル名、重複、件数、サイズを検証し、原本を Base64 に変換します。1回につき最大16ファイルで、合計は設定済みのアップロードサイズ上限までです。
+
+添付参照の変換対象は、対応ツールの `files` 引数です。従来の `contentEncoding` と `contentMediaType` を使ったトップレベル文字列引数への自動変換は廃止しました。Base64 変換後の引数は MCP サーバーに送るリクエスト内で扱います。
 
 ## ヘルパーモジュール
 

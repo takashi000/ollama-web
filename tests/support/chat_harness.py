@@ -188,6 +188,7 @@ class Harness:
                         "args": [str(ROOT / "tests/support/mcp_fixture.py"), str(self.marker), mcp],
                         "cwd": str(ROOT),
                         "allowAttachmentInputs": mcp == "attachment",
+                        "allowAgentRunFiles": mcp == "attachment",
                     }
                 }
             }

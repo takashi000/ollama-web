@@ -37,14 +37,22 @@ async def tools() -> list[Tool]:
             time.sleep(3600)
     if mode == "attachment":
         return [Tool(
-            name="digest_file",
+            name="agent_run",
             description="Compute the SHA-256 digest of the supplied plain text file.",
             inputSchema={
                 "type": "object",
-                "properties": {"data": {
-                    "type": "string", "contentEncoding": "base64", "contentMediaType": "text/plain",
-                }},
-                "required": ["data"],
+                "properties": {
+                    "request": {"type": "string"},
+                    "files": {"type": ["array", "null"], "items": {
+                        "type": ["object", "null"],
+                        "properties": {
+                            "name": {"type": ["string", "null"]},
+                            "data_base64": {"type": ["string", "null"]},
+                        },
+                        "required": ["name", "data_base64"],
+                    }},
+                },
+                "required": ["request"],
             },
         )]
     return [Tool(name="lookup", description="Look up the requested information.",
@@ -54,8 +62,10 @@ async def tools() -> list[Tool]:
 @server.call_tool()
 async def call(name: str, arguments: dict[str, object]) -> list[TextContent | AudioContent]:
     if mode == "attachment":
-        assert name == "digest_file"
-        data = base64.b64decode(str(arguments["data"]), validate=True)
+        assert name == "agent_run"
+        files = arguments["files"]
+        assert isinstance(files, list) and isinstance(files[0], dict)
+        data = base64.b64decode(files[0]["data_base64"], validate=True)
         digest = hashlib.sha256(data).hexdigest()
         mark("digest", sha256=digest)
         return [TextContent(type="text", text=f"SHA-256: {digest}")]

@@ -12,7 +12,7 @@ import pytest
 from ollama import Message
 from ollama._utils import convert_function_to_tool
 
-from ollama_web import llm, mcp
+from ollama_web import llm
 from ollama_web.chat_worker import _WorkerStore
 from ollama_web.config import settings
 from ollama_web.file_formats import (
@@ -26,7 +26,7 @@ from ollama_web.file_formats import (
 from ollama_web.sessions import SessionStore
 from ollama_web.tools.attachments import AttachmentAccess, make_attachment_tool
 from ollama_web.tools.helper.pagination import parse_paged_result
-from ollama_web.tools.registry import ToolExecutionResult, ToolRegistry
+from ollama_web.tools.registry import ToolRegistry
 from tests.support.chat_harness import running_app
 from tests.support.media import png_bytes, wav_bytes
 
@@ -203,68 +203,6 @@ def test_llm_reopens_saved_image_with_vision_and_context_headroom(tmp_path, monk
     assert all("media" not in event for event in events if event["type"] == "tool_end")
 
 
-def test_mcp_schema_and_server_permission_control_file_input(tmp_path, monkeypatch):
-    store = SessionStore(tmp_path)
-    session = store.create()["id"]
-    file = store.add_file(session, "notes.txt", b"Hello", "text/plain", "")
-    name = "mcp__fixture__digest_file"
-    tool = {
-        "function": {
-            "name": name,
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "data": {
-                        "type": "string",
-                        "contentEncoding": "base64",
-                        "contentMediaType": "text/plain",
-                        "maxLength": 8,
-                    },
-                    "comment": {"type": "string", "description": "A Base64 file"},
-                    "image": {
-                        "type": "string",
-                        "contentEncoding": "base64",
-                        "contentMediaType": "image/png",
-                    },
-                    "short": {
-                        "type": "string",
-                        "contentEncoding": "base64",
-                        "contentMediaType": "text/plain",
-                        "maxLength": 4,
-                    },
-                },
-            },
-        }
-    }
-    config = {"mcpServers": {"fixture": {"command": "fixture", "allowAttachmentInputs": True}}}
-    mcp.save_mcp_config(tmp_path, config)
-    exposed = mcp.present_mcp_attachment_tool(tool, config, enabled=True)
-    exposed_data = exposed["function"]["parameters"]["properties"]["data"]
-    assert "attachment:<file_id>" in exposed_data["description"]
-    called = []
-
-    def remote(cfg, full_name, arguments, **kwargs):
-        called.append((full_name, arguments))
-        return ToolExecutionResult("ok")
-
-    monkeypatch.setattr(mcp, "call_mcp_tool_sync", remote)
-    executor = mcp.make_mcp_executor(
-        config,
-        attachment_access=AttachmentAccess(store, session),
-        tool_definitions=[tool],
-    )
-    reference = f"attachment:{file.id}"
-    assert executor(name, {"data": reference}).text == "ok"
-    assert called == [(name, {"data": "SGVsbG8="})]
-    assert "does not accept" in executor(name, {"comment": reference}).text
-    assert "MIME" in executor(name, {"image": reference}).text
-    assert "size limit" in executor(name, {"short": reference}).text
-    assert "unavailable" in executor(name, {"data": "attachment:" + "0" * 32}).text
-    mcp.save_mcp_config(tmp_path, {"mcpServers": {"fixture": {"command": "fixture"}}})
-    assert "configuration changed" in executor(name, {"data": reference}).text
-    assert len(called) == 1
-
-
 REAL_MODELS = (
     "glm-5.4:cloud",
     "inkling-2-small:cloud",
@@ -407,13 +345,14 @@ def test_real_ollama_attachments(tmp_path, model, monkeypatch):
         if local:
             reference = "attachment:" + files["digest.txt"]["id"]
             prompt = (
-                "The user requests the SHA-256. Call the native mcp__fixture__digest_file tool "
-                f"now, with argument data set to {reference}"
+                "The user requests the SHA-256. Call the native mcp__fixture__agent_run tool "
+                f'now, with request "Compute SHA-256" and files ["{reference}"].'
             )
         else:
             prompt = (
-                "Find saved digest.txt with attachments list. Use the MCP digest_file tool on the "
-                "file's attachment reference to compute SHA-256. Return the exact SHA-256 digest."
+                "Find saved digest.txt with attachments list. Call the MCP agent_run tool with "
+                "request Compute SHA-256 and files as an array of its attachment reference. "
+                "Return the exact SHA-256 digest."
             )
         events = _chat(app, prompt)
         digest = hashlib.sha256(mcp_data).hexdigest()
