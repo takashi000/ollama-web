@@ -41,7 +41,6 @@
     "add_server": "＋ Add server",
     "server_name": "Server name",
     "allow_attachment_inputs": "Allow this server to receive chat attachments",
-    "allow_agent_run_files": "Allow attachments in agent_run.files",
     "allow_url_attachment_inputs": "Also allow originals imported from URLs",
     "required": "(required)",
     "optional": "(optional)",

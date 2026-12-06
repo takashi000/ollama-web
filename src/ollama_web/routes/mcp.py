@@ -21,11 +21,11 @@ logger = logging.getLogger("ollama_web.mcp_route")
 
 _ALLOWED_STDIO_FIELDS = {
     "command", "args", "env", "cwd", "encoding", "encoding_error_handler", "allowAttachmentInputs",
-    "allowUrlAttachmentInputs", "allowAgentRunFiles",
+    "allowUrlAttachmentInputs",
 }
 _ALLOWED_HTTP_FIELDS = {
     "url", "headers", "timeout", "sse_read_timeout", "terminate_on_close", "allowAttachmentInputs",
-    "allowUrlAttachmentInputs", "allowAgentRunFiles",
+    "allowUrlAttachmentInputs",
 }
 
 
@@ -120,7 +120,7 @@ def _allowed_fields(
 
 def _clean_stdio_server(server: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"command": str(server["command"])}
-    for key in ("allowAttachmentInputs", "allowUrlAttachmentInputs", "allowAgentRunFiles"):
+    for key in ("allowAttachmentInputs", "allowUrlAttachmentInputs"):
         if key in server:
             out[key] = server[key]
     if "args" in server:
@@ -137,7 +137,7 @@ def _clean_stdio_server(server: dict[str, Any]) -> dict[str, Any]:
 
 def _clean_http_server(server: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"url": str(server["url"])}
-    for key in ("allowAttachmentInputs", "allowUrlAttachmentInputs", "allowAgentRunFiles"):
+    for key in ("allowAttachmentInputs", "allowUrlAttachmentInputs"):
         if key in server:
             out[key] = server[key]
     if "headers" in server:

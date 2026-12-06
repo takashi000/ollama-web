@@ -1,4 +1,4 @@
-﻿"""Attachment references are resolved only for the opted-in agent_run.files contract."""
+"""Attachment references are resolved only for the opted-in agent_run.files contract."""
 
 from __future__ import annotations
 
@@ -57,7 +57,6 @@ def agent_files(tmp_path, monkeypatch):
     server = {
         "url": "http://localhost:8082/mcp",
         "allowAttachmentInputs": True,
-        "allowAgentRunFiles": True,
     }
     config = {"mcpServers": {"agent-mcp": server}}
     calls = []
@@ -115,10 +114,9 @@ def test_legacy_conversion_is_retired_and_normal_calls_work(agent_files):
     assert len(calls) == 4
 
 
-@pytest.mark.parametrize("flag", ["allowAgentRunFiles", "allowAttachmentInputs"])
-def test_agent_run_requires_both_server_permissions(agent_files, flag):
+def test_agent_run_uses_existing_attachment_permission(agent_files):
     _, server, config, calls, execute, original = agent_files
-    server[flag] = False
+    server["allowAttachmentInputs"] = False
     exposed = mcp.present_mcp_attachment_tool(_TOOL, config, enabled=True)
     assert "attachment:<file_id>" not in str(exposed)
     assert "error" in execute()(_NAME, {"files": [original("a.txt")]}).text
@@ -141,7 +139,7 @@ def test_agent_run_rejects_incompatible_schema_and_changed_live_configuration(ag
     incompatible = deepcopy(_TOOL)
     incompatible["function"]["parameters"]["properties"]["files"]["items"].pop("required")
     presented = mcp.present_mcp_attachment_tool(incompatible, config, enabled=True)
-    assert "files" not in presented["function"]["parameters"]["properties"]
+    assert presented == incompatible
     assert "Unsupported" in execute(incompatible)(_NAME, args).text
     executor = execute()
     mcp.save_mcp_config(access.store.data_dir, {})
@@ -195,7 +193,7 @@ def test_agent_run_checks_individual_and_aggregate_bytes(agent_files, monkeypatc
 )
 def test_real_agent_mcp_from_chat(tmp_path, model):
     live = mcp.load_mcp_config(Path("data"))["mcpServers"]["agent-mcp"]
-    server = {**live, "allowAttachmentInputs": True, "allowAgentRunFiles": True}
+    server = {**live, "allowAttachmentInputs": True}
     config = {"mcpServers": {"agent-mcp": server}}
     host = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
     status_tool = "mcp__agent-mcp__agent_status"

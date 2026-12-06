@@ -185,8 +185,6 @@ async def _build_registry(
             if not name:
                 continue
             exposed = present_mcp_attachment_tool(tool_def, mcp_config, enabled=access is not None)
-            if exposed is None:
-                continue
             try:
                 reg.register_mcp_tool(name, exposed, executor)
             except ValueError as exc:

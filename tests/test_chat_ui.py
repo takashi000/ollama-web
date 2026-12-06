@@ -33,7 +33,7 @@ def login(page, app):
     page.locator("#model-select option").first.wait_for(state="attached")
 
 
-def test_mcp_agent_files_permission_round_trips(tmp_path, browser_page):
+def test_mcp_attachment_permissions_use_existing_controls(tmp_path, browser_page):
     from playwright.sync_api import expect
 
     page = browser_page
@@ -41,24 +41,19 @@ def test_mcp_agent_files_permission_round_trips(tmp_path, browser_page):
         login(page, app)
         page.on("dialog", lambda dialog: dialog.accept())
         page.locator("#mcp-settings-btn").click()
-        permission = page.locator(".mcp-allow-agent-files")
-        expect(permission).to_be_disabled()
+        expect(page.locator(".mcp-allow-agent-files")).to_have_count(0)
+        url_permission = page.locator(".mcp-allow-url-attachments")
+        expect(url_permission).to_be_disabled()
         page.locator(".mcp-allow-attachments").check()
-        permission.check()
+        url_permission.check()
         with page.expect_response(
             lambda res: res.request.method == "PUT" and res.url.endswith("/api/mcp/servers"),
         ) as response:
             page.locator("#mcp-save-btn").click()
-        assert response.value.json()["mcpServers"]["fixture"]["allowAgentRunFiles"] is True
-        expect(page.locator("#mcp-modal")).not_to_have_class(re.compile(r"\bopen\b"))
-        page.locator("#mcp-settings-btn").click()
-        expect(permission).to_be_checked()
-        permission.uncheck()
-        with page.expect_response(
-            lambda res: res.request.method == "PUT" and res.url.endswith("/api/mcp/servers"),
-        ) as response:
-            page.locator("#mcp-save-btn").click()
-        assert not response.value.json()["mcpServers"]["fixture"].get("allowAgentRunFiles")
+        server = response.value.json()["mcpServers"]["fixture"]
+        assert server["allowAttachmentInputs"] is True
+        assert server["allowUrlAttachmentInputs"] is True
+        assert "allowAgentRunFiles" not in server
 
 
 def test_saved_files_panel_is_removed_and_new_upload_still_attaches(tmp_path, browser_page):

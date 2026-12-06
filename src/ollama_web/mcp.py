@@ -92,6 +92,9 @@ def load_mcp_config(data_dir: str | Path | None = None) -> dict[str, Any]:
     servers = data.get("mcpServers", {})
     if not isinstance(servers, dict):
         return {"mcpServers": {}}
+    for server in servers.values():
+        if isinstance(server, dict):
+            server.pop("allowAgentRunFiles", None)
     return {"mcpServers": servers}
 
 
@@ -216,7 +219,7 @@ def validate_mcp_server_config(
 ) -> None:
     """Validate a single MCP server definition."""
     validate_mcp_server_name(name)
-    for option in ("allowAttachmentInputs", "allowUrlAttachmentInputs", "allowAgentRunFiles"):
+    for option in ("allowAttachmentInputs", "allowUrlAttachmentInputs"):
         if type(server.get(option, False)) is not bool:
             raise ValueError(f"{option} must be a boolean")
     if _is_stdio(server):
@@ -813,13 +816,11 @@ def _matches_agent_files_schema(tool: dict[str, Any]) -> bool:
 
 def present_mcp_attachment_tool(
     tool: dict[str, Any], config: dict[str, Any], *, enabled: bool,
-) -> dict[str, Any] | None:
+) -> dict[str, Any]:
     parsed = _parse_tool_name(tool.get("function", {}).get("name", ""))
     if parsed is None or parsed[1] != "agent_run":
         return tool
     server = config.get("mcpServers", {}).get(parsed[0], {})
-    if server.get("allowAgentRunFiles") is not True:
-        return tool
     if (
         enabled and server.get("allowAttachmentInputs") is True
         and _matches_agent_files_schema(tool)
@@ -841,13 +842,7 @@ def present_mcp_attachment_tool(
             ),
         }
         return exposed
-    # Keep the ordinary operation available if the server can run without files.
-    parameters = tool["function"]["parameters"]
-    if "files" in parameters.get("required", []):
-        return None
-    exposed = deepcopy(tool)
-    exposed["function"]["parameters"]["properties"].pop("files", None)
-    return exposed
+    return tool
 
 
 def _has_attachment_reference(value: Any) -> bool:
@@ -935,19 +930,26 @@ def make_mcp_executor(
                 pass
         parsed = _parse_tool_name(full_name)
         server = (config or {}).get("mcpServers", {}).get(parsed[0], {}) if parsed else {}
-        agent_mode = (
-            parsed is not None and parsed[1] == "agent_run"
-            and server.get("allowAgentRunFiles") is True
-        )
         files = parsed_args.get("files") if isinstance(parsed_args, dict) else None
-        if agent_mode and isinstance(parsed_args, dict) and files is not None and files != []:
+        agent_run = parsed is not None and parsed[1] == "agent_run"
+        matches_files_schema = agent_run and _matches_agent_files_schema(
+            definitions.get(full_name, {}),
+        )
+        exposes_attachments = (
+            attachment_access is not None and server.get("allowAttachmentInputs") is True
+            and matches_files_schema
+        )
+        if (
+            agent_run and isinstance(parsed_args, dict) and files is not None and files != []
+            and (exposes_attachments or _has_attachment_reference(files))
+        ):
             try:
                 if attachment_access is None or server.get("allowAttachmentInputs") is not True:
                     raise ValueError("MCP server cannot receive attachments")
                 live_config = load_mcp_config(attachment_access.store.data_dir)
                 if parsed is None or live_config.get("mcpServers", {}).get(parsed[0]) != server:
                     raise ValueError("MCP server configuration changed")
-                if not _matches_agent_files_schema(definitions.get(full_name, {})):
+                if not matches_files_schema:
                     raise ValueError("Unsupported agent_run.files schema")
                 if any(
                     _has_attachment_reference(value)

@@ -86,16 +86,8 @@
     urlAttachmentInput.checked = server.allowUrlAttachmentInputs === true;
     urlAttachmentInput.disabled = !attachmentInput.checked;
     urlAttachmentLabel.append(urlAttachmentInput, ` ${t("mcp.allow_url_attachment_inputs")}`);
-    const agentFilesLabel = document.createElement("label");
-    const agentFilesInput = document.createElement("input");
-    agentFilesInput.type = "checkbox";
-    agentFilesInput.className = "mcp-allow-agent-files";
-    agentFilesInput.checked = server.allowAgentRunFiles === true;
-    agentFilesInput.disabled = !attachmentInput.checked;
-    agentFilesLabel.append(agentFilesInput, ` ${t("mcp.allow_agent_run_files")}`);
     attachmentInput.addEventListener("change", () => {
       urlAttachmentInput.disabled = !attachmentInput.checked;
-      agentFilesInput.disabled = !attachmentInput.checked;
     });
 
     function wrapField(label, control, required) {
@@ -167,12 +159,10 @@
       attachmentInput.checked = false;
       urlAttachmentInput.checked = false;
       urlAttachmentInput.disabled = true;
-      agentFilesInput.checked = false;
-      agentFilesInput.disabled = true;
       renderFields();
     });
 
-    card.append(header, typeSelect, fieldsEl, attachmentLabel, agentFilesLabel, urlAttachmentLabel);
+    card.append(header, typeSelect, fieldsEl, attachmentLabel, urlAttachmentLabel);
     renderFields();
     return card;
   }
@@ -186,9 +176,6 @@
     const server = {};
     if (card.querySelector(".mcp-allow-attachments").checked) {
       server.allowAttachmentInputs = true;
-      if (card.querySelector(".mcp-allow-agent-files").checked) {
-        server.allowAgentRunFiles = true;
-      }
       if (card.querySelector(".mcp-allow-url-attachments").checked) {
         server.allowUrlAttachmentInputs = true;
       }

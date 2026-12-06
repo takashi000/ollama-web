@@ -196,7 +196,7 @@ URL: {url}
 
 このファイル添付方式は **`ollama-web` 独自の拡張仕様**です。モデルが指定する添付参照 `attachment:<file_id>` を、`ollama-web` が送信権限を確認したうえでファイル名と原本データに変換します。変換後の引数は MCP 標準の `tools/call` で渡します。
 
-設定済みの MCP サーバーで `allowAttachmentInputs` と `allowAgentRunFiles` を有効にします。どちらも既定値は `false` です。URL 由来の原本を送る場合は `allowUrlAttachmentInputs` も有効にします。
+設定済みの MCP サーバーで `allowAttachmentInputs` を有効にします。既定値は `false` です。URL 由来の原本を送る場合は `allowUrlAttachmentInputs` も有効にします。
 
 この拡張に対応する MCP ツールは、`files` に `[{name, data_base64}]` を受け取ります。LLM は `files: ["attachment:<file_id>"]` を指定し、アプリが現在のセッションで原本と保存名を解決します。ファイル名、重複、件数、サイズを検証し、原本を Base64 に変換します。1回につき最大16ファイルで、合計は設定済みのアップロードサイズ上限までです。
 
