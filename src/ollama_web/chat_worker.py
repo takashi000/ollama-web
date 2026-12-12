@@ -87,7 +87,7 @@ class _WorkerStore(SessionStore):
 def _child(connection: Connection, stop: Any, runtime: Settings,
            payload: dict[str, Any], session_id: str | None,
            snapshot: dict[str, Any] | None, app_settings: dict[str, Any],
-           connection_settings: OllamaConnection) -> None:
+           connection_settings: OllamaConnection, sent_at: str | None) -> None:
     if os.name != "nt":
         cast(Any, os).setsid()
     # No model, tool or child process may start before containment is installed.
@@ -112,7 +112,7 @@ def _child(connection: Connection, stop: Any, runtime: Settings,
             with use_connection(connection_settings):
                 async for event in _chat_event_stream(
                     request, payload, session_id,
-                    app_settings=app_settings, connection=connection_settings,
+                    app_settings=app_settings, connection=connection_settings, sent_at=sent_at,
                 ):
                     if stop.is_set():
                         return
@@ -271,6 +271,7 @@ async def worker_events(
     app_settings: dict[str, Any] | None = None,
     connection_settings: OllamaConnection | None = None,
     before_close: Callable[[], None] | None = None,
+    sent_at: str | None = None,
 ) -> AsyncGenerator[dict[str, Any]]:
     """Run one chat and reap its entire local process tree on close/disconnect."""
     ctx = mp.get_context("spawn")
@@ -289,6 +290,7 @@ async def worker_events(
         target=_child,
         args=(
             child, stop, runtime, payload, session_id, snapshot, app_settings, connection_settings,
+            sent_at,
         ),
     )
     job = None

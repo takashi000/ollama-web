@@ -95,7 +95,8 @@ class ChatMessage:
     role: str
     content: str
     attachments: list[str] = field(default_factory=list)
-    token_count: dict[str, int] | None = None
+    token_count: dict[str, Any] | None = None
+    sent_at: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -105,6 +106,8 @@ class ChatMessage:
         }
         if self.token_count is not None:
             out["token_count"] = dict(self.token_count)
+        if self.sent_at is not None:
+            out["sent_at"] = self.sent_at
         return out
 
     @classmethod
@@ -114,6 +117,7 @@ class ChatMessage:
             content=data.get("content", ""),
             attachments=list(data.get("attachments", [])),
             token_count=data.get("token_count"),
+            sent_at=data.get("sent_at"),
         )
 
 
@@ -305,7 +309,9 @@ class SessionStore:
         role: str,
         content: str,
         attachments: list[str] | None = None,
-        token_count: dict[str, int] | None = None,
+        token_count: dict[str, Any] | None = None,
+        *,
+        sent_at: str | None = None,
     ) -> dict[str, Any] | None:
         session = self.get(session_id)
         if session is None:
@@ -315,6 +321,7 @@ class SessionStore:
             content=content,
             attachments=list(attachments or []),
             token_count=token_count,
+            sent_at=sent_at,
         ).to_dict()
         session["messages"].append(msg)
         if role == "user" and len(session["messages"]) <= 2:

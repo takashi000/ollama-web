@@ -98,6 +98,20 @@ def _safe_search_result(result: str, budget: ResultBudget) -> str:
     return render(low)
 
 
+class _ChatResponse(ollama.ChatResponse):
+    # Optional usage metadata must not prevent the SDK from decoding the answer.
+    prompt_eval_cached_count: Any = None
+
+
+class _OllamaClient(ollama.Client):
+    def _request(self, cls: type[Any], *args: Any, **kwargs: Any) -> Any:
+        # SDK 0.6.4 drops this field during response validation. Keep its native
+        # request serialization, transport and streaming by replacing just the response type.
+        if cls is ollama.ChatResponse and "prompt_eval_cached_count" not in cls.model_fields:
+            cls = _ChatResponse
+        return super()._request(cls, *args, **kwargs)
+
+
 def get_client(host: str | None = None) -> ollama.Client:
     """Return an ``ollama.Client`` configured for the configured host."""
     timeout = httpx.Timeout(
@@ -115,7 +129,7 @@ def get_client(host: str | None = None) -> ollama.Client:
         if key and is_cloud_url(request.url):
             request.headers["Authorization"] = f"Bearer {key}"
 
-    return ollama.Client(
+    return _OllamaClient(
         host=host or settings.ollama_host,
         timeout=timeout,
         follow_redirects=False,
@@ -225,18 +239,25 @@ def _tool_calls_from_message(msg: Any) -> list[dict[str, Any]]:
 
 
 def _token_counts(response: Any) -> dict[str, int] | None:
-    """Extract prompt_eval_count and eval_count from an ollama response."""
+    """Extract input, output, and cache counts reported by Ollama."""
     if response is None:
         return None
     if isinstance(response, dict):
         prompt_eval = response.get("prompt_eval_count")
         eval_count = response.get("eval_count")
+        cached = response.get("prompt_eval_cached_count")
     else:
         prompt_eval = getattr(response, "prompt_eval_count", None)
         eval_count = getattr(response, "eval_count", None)
-    if prompt_eval is None or eval_count is None:
+        cached = getattr(response, "prompt_eval_cached_count", None)
+    if prompt_eval is None:
         return None
-    return {"prompt_eval_count": int(prompt_eval), "eval_count": int(eval_count)}
+    counts = {"prompt_eval_count": int(prompt_eval)}
+    if eval_count is not None:
+        counts["eval_count"] = int(eval_count)
+    if type(cached) is int and 0 <= cached <= counts["prompt_eval_count"]:
+        counts["prompt_eval_cached_count"] = cached
+    return counts
 
 
 def _trim_tool_result(result: str, budget: ResultBudget, notice: str = "") -> str:
@@ -359,14 +380,14 @@ def stream_chat_with_tools(
         logger.info("context budget %s", snapshot)
         return {"type": "context_budget", **snapshot}
 
-    def done_event(response: Any) -> dict[str, Any]:
+    def done_event(counts: dict[str, int] | None) -> dict[str, Any]:
         event: dict[str, Any] = {
             "type": "done",
             "num_ctx": budget.context.capacity,
             "requested_num_ctx": budget.context.requested,
             "context_budget": budget.snapshot(messages, effective_tools),
         }
-        event.update(_token_counts(response) or {})
+        event.update(counts or {})
         return event
 
     runtime_checked = False
@@ -426,11 +447,10 @@ def stream_chat_with_tools(
                 if c not in tool_calls:
                     tool_calls.append(c)
 
+        counts = _token_counts(last_chunk)
         logger.info(
-            "ollama stream finished round=%d chunks=%d elapsed=%.2fs",
-            rounds,
-            chunk_count,
-            time.time() - t0,
+            "ollama stream finished model=%s round=%d chunks=%d elapsed=%.2fs tokens=%s",
+            model, rounds, chunk_count, time.time() - t0, counts,
         )
 
         # Detect empty responses. Some models / proxies occasionally return a
@@ -460,12 +480,12 @@ def stream_chat_with_tools(
         if not is_empty:
             empty_retries = 0
 
-        budget.observe(_token_counts(last_chunk), sent_estimate)
+        if counts and "eval_count" in counts:
+            budget.observe(counts, sent_estimate)
         logger.info(
-            "context measurement round=%d sent_estimate=%d measured=%s correction_factor=%.4f",
+            "context measurement round=%d sent_estimate=%d correction_factor=%.4f",
             rounds,
             sent_estimate,
-            _token_counts(last_chunk),
             budget.factor,
         )
         if not runtime_checked:
@@ -497,7 +517,7 @@ def stream_chat_with_tools(
                     "message": t("status.empty_response", lang=language),
                 }
             yield budget_event()
-            yield done_event(last_chunk)
+            yield done_event(counts)
             return
 
         # Reserve all matching response envelopes and skip notices before executing a batch.
@@ -698,16 +718,20 @@ def stream_chat_with_tools(
         content = _assistant_content(chunk)
         if content:
             yield {"type": "delta", "content": content}
-    logger.info("final answer stream finished elapsed=%.2fs", time.time() - t0)
-    budget.observe(_token_counts(last_chunk), sent_estimate)
+    counts = _token_counts(last_chunk)
     logger.info(
-        "final context measurement sent_estimate=%d measured=%s correction_factor=%.4f",
+        "final answer stream finished model=%s elapsed=%.2fs tokens=%s",
+        model, time.time() - t0, counts,
+    )
+    if counts and "eval_count" in counts:
+        budget.observe(counts, sent_estimate)
+    logger.info(
+        "final context measurement sent_estimate=%d correction_factor=%.4f",
         sent_estimate,
-        _token_counts(last_chunk),
         budget.factor,
     )
     yield budget_event()
-    yield done_event(last_chunk)
+    yield done_event(counts)
 
 
 async def astream_chat_with_tools(

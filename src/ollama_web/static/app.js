@@ -699,7 +699,7 @@ document.addEventListener("keydown", (e) => {
 modelSelect.addEventListener("change", loadModelCapabilities);
 
 async function send() {
-  if (document.getElementById("math-editor-dialog")?.open) return;
+  if (sendBtn.disabled || document.getElementById("math-editor-dialog")?.open) return;
   const text = inputEl.value.trim();
   if (!text && !pendingFiles.length) return;
   if (modelSelect.disabled || !modelSelect.value) return;
@@ -709,6 +709,10 @@ async function send() {
   }
   if (!currentSessionId) return;
 
+  const sessionId = currentSessionId;
+  const sessionSelection = sessionSelectionRequest;
+  const showsCurrentTurn = () => currentSessionId === sessionId &&
+    sessionSelectionRequest === sessionSelection;
   if (text) inputEl.value = "";
   sendBtn.disabled = true;
   cancelBtn.disabled = false;
@@ -738,8 +742,7 @@ async function send() {
   let thinkingBody = null;
   const pendingTools = [];
   let gotError = false;
-  let tokenCount = null;
-  let numCtx = 0;
+  let doneEvent = null;
 
   const model = modelSelect.value;
   const think = thinkToggle.checked;
@@ -748,7 +751,7 @@ async function send() {
     model,
     messages: text ? [{ role: "user", content: text }] : [],
     think,
-    session_id: currentSessionId,
+    session_id: sessionId,
     file_ids: fileIds,
   });
 
@@ -889,7 +892,7 @@ async function send() {
             assistantBody.appendChild(waiting);
           }
         } else if (ev.type === "context_budget") {
-          updateContextBudget(ev);
+          if (showsCurrentTurn()) updateContextBudget(ev);
         } else if (ev.type === "status") {
           if (!placeholderCleared) {
             assistantBody.innerHTML = "";
@@ -931,17 +934,7 @@ async function send() {
           span.textContent = t("chat.error_prefix", "Error: {message}").replace("{message}", ev.message);
           assistantBody.appendChild(span);
         } else if (ev.type === "done") {
-          updateContextBudget(ev.context_budget);
-          if (ev.prompt_eval_count != null && ev.eval_count != null) {
-            tokenCount = {
-              prompt_eval_count: ev.prompt_eval_count,
-              eval_count: ev.eval_count,
-              total_count: ev.prompt_eval_count + ev.eval_count,
-            };
-          }
-          if (ev.num_ctx != null) {
-            numCtx = ev.num_ctx;
-          }
+          doneEvent = ev;
           break;
         }
       }
@@ -970,19 +963,9 @@ async function send() {
         assistantText += ev.content;
         hadTrailingDelta = true;
       } else if (ev.type === "context_budget") {
-        updateContextBudget(ev);
+        if (showsCurrentTurn()) updateContextBudget(ev);
       } else if (ev.type === "done") {
-        updateContextBudget(ev.context_budget);
-        if (ev.prompt_eval_count != null && ev.eval_count != null) {
-          tokenCount = {
-            prompt_eval_count: ev.prompt_eval_count,
-            eval_count: ev.eval_count,
-            total_count: ev.prompt_eval_count + ev.eval_count,
-          };
-        }
-        if (ev.num_ctx != null) {
-          numCtx = ev.num_ctx;
-        }
+        doneEvent = ev;
       }
     }
   }
@@ -1011,24 +994,28 @@ async function send() {
 
   abortController = null;
   cancelBtn.disabled = true;
-  sendBtn.disabled = false;
-  inputEl.focus();
+  try {
+    // Preserve the rendered error when refreshing the chat from its saved state.
+    const errorHtml = gotError ? assistantBody.innerHTML : null;
 
-  // Preserve any error message that was rendered during the stream so it is
-  // not lost when renderSession() rebuilds the chat pane.
-  const errorHtml = gotError ? assistantBody.innerHTML : null;
-
-  if (!stopped) await selectSession(currentSessionId);
-
-  if (tokenCount) {
-    updateTokenGauge(tokenCount.prompt_eval_count, numCtx);
-  }
-
-  if (errorHtml && chatEl.lastElementChild) {
-    const lastBody = chatEl.lastElementChild.querySelector(".body");
-    if (lastBody && lastBody.textContent.trim() === t("chat.no_response")) {
-      lastBody.innerHTML = errorHtml;
+    if (!showsCurrentTurn()) return;
+    if (stopped) {
+      updateTokenGaugeFromSession();
+    } else {
+      await selectSession(sessionId);
+      if (currentSessionId !== sessionId || sessionSelectionRequest !== sessionSelection + 1) return;
+      if (doneEvent) updateTokenGaugeFromCounts(doneEvent);
     }
+
+    if (errorHtml && chatEl.lastElementChild) {
+      const lastBody = chatEl.lastElementChild.querySelector(".body");
+      if (lastBody && lastBody.textContent.trim() === t("chat.no_response")) {
+        lastBody.innerHTML = errorHtml;
+      }
+    }
+  } finally {
+    sendBtn.disabled = false;
+    inputEl.focus();
   }
 }
 
@@ -1047,17 +1034,22 @@ async function clearMessages() {
     return;
   }
 
+  const sessionId = currentSessionId;
+  const sessionSelection = sessionSelectionRequest;
   try {
-    const res = await csrfFetch(`/api/sessions/${currentSessionId}/messages`, {
+    const res = await csrfFetch(`/api/sessions/${sessionId}/messages`, {
       method: "DELETE",
     });
     if (!res.ok) throw new Error(res.statusText);
     const data = await res.json();
     if (!data.cleared) throw new Error(t("chat.clear_failed"));
+    if (currentSessionId !== sessionId || sessionSelectionRequest !== sessionSelection) return;
+    sessionSelectionRequest++;
 
     if (currentSession) {
       currentSession.messages = [];
       currentSession.files = [];
+      delete currentSession.token_count;
     }
     pendingFiles = [];
     chatEl.innerHTML = "";
@@ -1092,7 +1084,7 @@ function updateContextBudget(budget) {
   updateTokenGauge(budget.input_tokens, budget.effective_context, true);
 }
 
-function updateTokenGauge(promptEvalCount, numCtx, estimated = false) {
+function updateTokenGauge(promptEvalCount, numCtx, estimated = false, cachedCount = null) {
   const panel = document.getElementById("context-budget");
   const gaugeEl = document.getElementById("token-gauge");
   const textEl = gaugeEl ? gaugeEl.querySelector(".gauge-text") : null;
@@ -1120,6 +1112,16 @@ function updateTokenGauge(promptEvalCount, numCtx, estimated = false) {
     [t("budget.input"), `${fmt(promptEvalCount)} ${t("budget.unit")}`],
     [t("budget.capacity"), `${fmt(numCtx)} ${t("budget.unit")}`],
   ];
+  let cacheValue = t("budget.cache_unavailable");
+  if (!estimated && Number.isInteger(cachedCount) && cachedCount >= 0 &&
+      Number.isInteger(promptEvalCount) && promptEvalCount > 0 && cachedCount <= promptEvalCount) {
+    const cachePercent = (cachedCount / promptEvalCount).toLocaleString(undefined, {
+      style: "percent",
+      maximumFractionDigits: 1,
+    });
+    cacheValue = `${cachePercent} (${fmt(cachedCount)} / ${fmt(promptEvalCount)} ${t("budget.unit")})`;
+  }
+  rows.push([t("budget.cache_hit_rate"), cacheValue]);
   const budget = displayedContextBudget;
   if (budget) {
     const limit = budget.input_limit ?? budget.effective_context -
@@ -1140,47 +1142,27 @@ function updateTokenGauge(promptEvalCount, numCtx, estimated = false) {
   }
 }
 
-function updateTokenGaugeFromSession() {
-  updateContextBudget(null);
-  if (!currentSession) {
-    updateTokenGauge(0, 0);
-    return;
+function updateTokenGaugeFromCounts(counts) {
+  updateContextBudget(counts?.context_budget);
+  if (counts?.prompt_eval_count != null && counts.num_ctx) {
+    updateTokenGauge(counts.prompt_eval_count, counts.num_ctx, false, counts.prompt_eval_cached_count);
   }
-  const tc = currentSession.token_count;
-  const messages = currentSession.messages || [];
-  const assistantMessages = messages.filter((m) => m.role === "assistant");
+}
 
-  if (tc && tc.num_ctx) {
-    updateContextBudget(tc.context_budget);
-    if (tc.prompt_eval_count != null) updateTokenGauge(tc.prompt_eval_count, tc.num_ctx);
-    return;
-  }
+function updateTokenGaugeFromSession() {
+  const tc = currentSession?.token_count;
+  if (tc?.num_ctx) return updateTokenGaugeFromCounts(tc);
 
   // Fall back to the most recent assistant message token_count when the
   // session aggregate is missing (e.g. older sessions).
-  let fallback = null;
-  for (let i = assistantMessages.length - 1; i >= 0; i--) {
-    const mtc = assistantMessages[i].token_count;
-    if (mtc && mtc.num_ctx) {
-      fallback = mtc;
-      break;
+  const messages = currentSession?.messages || [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message.role === "assistant" && message.token_count?.num_ctx) {
+      return updateTokenGaugeFromCounts(message.token_count);
     }
   }
-  if (fallback) {
-    updateContextBudget(fallback.context_budget);
-    if (fallback.prompt_eval_count != null) updateTokenGauge(fallback.prompt_eval_count, fallback.num_ctx);
-    return;
-  }
-
-  // Hide gauge only when the session has no chat history at all.
-  if (messages.length === 0) {
-    updateTokenGauge(0, 0);
-    updateContextBudget(null);
-    return;
-  }
-
-  // Keep the current gauge value for sessions that have messages but no
-  // token data yet, so the gauge does not flicker during session switching.
+  updateTokenGaugeFromCounts(null);
 }
 
 loadSessions();

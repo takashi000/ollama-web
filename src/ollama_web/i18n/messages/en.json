@@ -171,6 +171,8 @@
     "input": "In use",
     "limit": "Tool retrieval cutoff",
     "capacity": "Model capacity",
+    "cache_hit_rate": "Cache hit rate (final inference)",
+    "cache_unavailable": "No measurement",
     "reason": "Why retrieval stopped",
     "unit": "tokens",
     "reasons": {

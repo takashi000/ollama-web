@@ -566,7 +566,12 @@ def test_final_answer_is_sent_after_measured_usage_crosses_tool_cutoff(monkeypat
             assert self.calls == 3
             assert kwargs["tools"] == []
             assert any(m.role == "tool" and "not executed" in m.content for m in kwargs["messages"])
-            return [SimpleNamespace(message={"content": "final answer"})]
+            return [SimpleNamespace(
+                message={"content": "final answer"},
+                prompt_eval_count=9000,
+                prompt_eval_cached_count=8000,
+                eval_count=20,
+            )]
 
     client = Client()
     monkeypatch.setattr(llm, "get_client", lambda host=None: client)
@@ -584,6 +589,8 @@ def test_final_answer_is_sent_after_measured_usage_crosses_tool_cutoff(monkeypat
     assert executed == [1]
     assert client.calls == 3
     assert events[-1]["type"] == "done"
+    assert events[-1]["prompt_eval_count"] == 9000
+    assert events[-1]["prompt_eval_cached_count"] == 8000
     assert events[-1]["context_budget"]["input_tokens"] > 8000
     assert events[-1]["context_budget"]["stop_reason"] == "context_headroom"
     assert not any(e["type"] == "error" for e in events)

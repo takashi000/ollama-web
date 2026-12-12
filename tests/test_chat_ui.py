@@ -257,6 +257,13 @@ def test_dynamic_budget_settings_and_saved_display(tmp_path, browser_page, langu
 
     page = browser_page
     with running_app(tmp_path / "app", mode="budget", model="fixture:cloud") as app:
+        app.cached_tokens = 196
+        cache_label = (
+            "キャッシュヒット率（最終推論）" if language == "ja"
+            else "Cache hit rate (final inference)"
+        )
+        cache_unit = "トークン" if language == "ja" else "tokens"
+        cache_details = f"{cache_label}: 98% (196 / 200 {cache_unit})"
         config = app.client.get("/api/settings").json()
         config["ui"]["language"] = language
         assert app.client.put("/api/settings", headers=app.headers, json=config).is_success
@@ -299,16 +306,28 @@ def test_dynamic_budget_settings_and_saved_display(tmp_path, browser_page, langu
         expect(page.locator("#budget-details")).to_contain_text("70%")
         expect(page.locator("#budget-details")).to_contain_text(cutoff_label + ": 70%")
         expect(page.locator("#budget-details")).not_to_contain_text("20% / 10%")
+        expect(page.locator("#budget-details")).to_contain_text(cache_details)
+        expect(page.locator(".message.user .body")).to_have_text("hello")
         page.reload()
         page.locator("#session-list li").filter(has_text="hello").click()
         expect(page.locator("#context-budget")).to_be_visible()
         page.locator("#context-budget summary").click()
         expect(page.locator("#budget-details")).to_contain_text("65,536")
+        expect(page.locator("#budget-details")).to_contain_text(cache_details)
         sessions = app.client.get("/api/sessions").json()
         session_list = sessions if isinstance(sessions, list) else sessions["sessions"]
         session = app.client.get(f"/api/sessions/{session_list[0]['id']}").json()
         assert session["token_count"]["num_ctx"] == 65536
         assert session["token_count"]["requested_num_ctx"] == 8192
+        other = app.client.post("/api/sessions", headers=app.headers).json()
+        page.evaluate("id => selectSession(id)", other["id"])
+        expect(page.locator("#context-budget")).to_be_hidden()
+        page.evaluate("id => selectSession(id)", session["id"])
+        page.locator("#token-gauge").press("Enter")
+        expect(page.locator("#budget-details")).to_contain_text(cache_details)
+        page.locator("#clear-btn").click()
+        expect(page.locator("#context-budget")).to_be_hidden()
+        assert "token_count" not in app.client.get(f"/api/sessions/{session['id']}").json()
 
 
 def test_context_gauge_tap_and_legacy_token_counts(tmp_path, browser_page):
@@ -330,6 +349,11 @@ def test_context_gauge_tap_and_legacy_token_counts(tmp_path, browser_page):
             expect(page.locator("#budget-details")).to_be_visible()
             expect(page.locator("#budget-details")).to_contain_text("8,192")
             expect(page.locator("#budget-details")).to_contain_text("32,768")
+            expect(page.locator("#budget-details")).to_contain_text("No measurement")
+            page.evaluate("updateTokenGauge(8192, 32768, false, 0)")
+            expect(page.locator("#budget-details")).to_contain_text("0% (0 / 8,192 tokens)")
+            page.evaluate("updateTokenGauge(0, 32768, false, 0)")
+            expect(page.locator("#budget-details")).to_contain_text("No measurement")
             gauge.tap()
             expect(page.locator("#budget-details")).to_be_hidden()
             page.evaluate("updateTokenGauge(32768, 32768)")

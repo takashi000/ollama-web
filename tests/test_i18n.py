@@ -106,7 +106,8 @@ def test_get_prompt_returns_expected_strings():
     assert prompts.get_prompt("tool_system") == prompts.get_prompts("ja")["tool_system"]
     assert prompts.get_prompt("tool_system", lang="en") == prompts.get_prompts("en")["tool_system"]
     assert (
-        prompts.get_prompt("current_time", lang="ja") == prompts.get_prompts("ja")["current_time"]
+        prompts.get_prompt("sent_at_instruction", lang="ja")
+        == prompts.get_prompts("ja")["sent_at_instruction"]
     )
     assert prompts.get_prompt("missing.prompt", fallback="fallback") == "fallback"
     assert prompts.get_prompt("missing.prompt") == "missing.prompt"

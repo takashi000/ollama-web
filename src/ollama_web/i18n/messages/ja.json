@@ -171,6 +171,8 @@
     "input": "使用中",
     "limit": "ツール取得の停止ライン",
     "capacity": "モデルの容量",
+    "cache_hit_rate": "キャッシュヒット率（最終推論）",
+    "cache_unavailable": "計測値なし",
     "reason": "取得を終了した理由",
     "unit": "トークン",
     "reasons": {

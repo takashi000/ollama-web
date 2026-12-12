@@ -143,19 +143,16 @@ def test_settings_api_and_page_elements(tmp_path: Path) -> None:
 
 def test_system_prompt_is_localized_and_appended() -> None:
     custom = "Always answer briefly."
-    # An empty custom prompt yields only the tool prompt plus the current time line.
     empty = _compose_system_prompt("en", "")
-    assert empty.startswith(get_prompt("tool_system", lang="en"))
-    assert get_prompt("current_time", lang="en").split("{time}")[0].rstrip() in empty
-
-    # A custom prompt is appended after the tool prompt and current time line.
-    composed = _compose_system_prompt("en", custom)
-    assert composed.startswith(get_prompt("tool_system", lang="en"))
-    assert composed.endswith(custom)
-    assert get_prompt("current_time", lang="en").split("{time}")[0].rstrip() in composed
+    assert empty == "\n\n".join(
+        get_prompt(key, lang="en") for key in ("tool_system", "sent_at_instruction")
+    )
+    assert _compose_system_prompt("en", custom) == f"{empty}\n\n{custom}"
 
 
-def test_options_are_forwarded_to_tool_and_final_rounds(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_options_are_forwarded_to_tool_and_final_rounds(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
     class FakeClient:
         def __init__(self) -> None:
             self.calls: list[dict[str, Any]] = []
@@ -169,13 +166,22 @@ def test_options_are_forwarded_to_tool_and_final_rounds(monkeypatch: pytest.Monk
                             "role": "assistant",
                             "content": "",
                             "tool_calls": [{"function": {"name": "missing_tool", "arguments": {}}}],
-                        }
+                        },
+                        prompt_eval_count=20,
+                        prompt_eval_cached_count=15,
+                        eval_count=5,
                     )
                 ]
-            return [SimpleNamespace(message={"content": "done"})]
+            return [SimpleNamespace(
+                message={"content": "done"},
+                prompt_eval_count=100,
+                prompt_eval_cached_count=80,
+                eval_count=5,
+            )]
 
     client = FakeClient()
     monkeypatch.setattr(llm, "get_client", lambda _host=None: client)
+    caplog.set_level("INFO", logger="ollama_web.llm")
     options = {"temperature": 0.8, "num_ctx": 8192, "top_p": 0.9}
     events = list(
         llm.stream_chat_with_tools(
@@ -188,5 +194,8 @@ def test_options_are_forwarded_to_tool_and_final_rounds(monkeypatch: pytest.Monk
         )
     )
     assert events[-1]["type"] == "done"
+    assert events[-1]["prompt_eval_count"] == 100
+    assert events[-1]["prompt_eval_cached_count"] == 80
+    assert "round=1" in caplog.text and "'prompt_eval_cached_count': 15" in caplog.text
     assert len(client.calls) == 2
     assert all(call["options"] == options for call in client.calls)

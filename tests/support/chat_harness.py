@@ -71,6 +71,7 @@ class Harness:
         self.requests = []
         self.remote_requests = []
         self.response = "done"
+        self.cached_tokens = None
         self.marker = self.directory / "mcp-events.jsonl"
         harness = self
 
@@ -172,6 +173,8 @@ class Harness:
                     }
                     if request_mode == "budget":
                         response.update(prompt_eval_count=200, eval_count=5)
+                        if harness.cached_tokens is not None:
+                            response["prompt_eval_cached_count"] = harness.cached_tokens
                     self.answer(response)
 
         self.external = ThreadingHTTPServer(("127.0.0.1", 0), Handler)

@@ -9,7 +9,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import aclosing
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, cast
 
 import anyio
@@ -52,15 +52,17 @@ def _limit_text(text: str, limit: int) -> str:
 
 
 def _compose_system_prompt(language: str, custom_prompt: str) -> str:
-    """Combine the localized built-in tool prompt, current time, and user prompt."""
-    tool_prompt = get_prompt("tool_system", lang=language)
-    time_line = get_prompt("current_time", lang=language).format(
-        time=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    )
-    parts = [tool_prompt, time_line]
+    """Combine the localized instructions with the configured prompt."""
+    parts = [get_prompt(key, lang=language) for key in ("tool_system", "sent_at_instruction")]
     if custom_prompt:
         parts.append(custom_prompt)
     return "\n\n".join(parts)
+
+
+def _append_sent_at(message: Message, sent_at: object) -> None:
+    if message.role == "user" and isinstance(sent_at, str) and sent_at:
+        line = f"Sent at: {sent_at}"
+        message.content = f"{message.content}\n\n{line}" if message.content else line
 
 
 def _parse_messages(raw: list[dict[str, Any]]) -> list[Message]:
@@ -281,17 +283,20 @@ def _collect_images(store: SessionStore, session_id: str, file_ids: list[str]) -
 
 def _token_count_from_done(
     done_event: dict[str, Any] | None, num_ctx: int
-) -> dict[str, int] | None:
+) -> dict[str, Any] | None:
     if not done_event:
         return None
     prompt_eval_count = done_event.get("prompt_eval_count")
     eval_count = done_event.get("eval_count")
-    if (prompt_eval_count is None or eval_count is None) and "context_budget" not in done_event:
+    if prompt_eval_count is None and "context_budget" not in done_event:
         return None
     result: dict[str, Any] = {"num_ctx": num_ctx}
+    if prompt_eval_count is not None:
+        result["prompt_eval_count"] = int(prompt_eval_count)
+    if done_event.get("prompt_eval_cached_count") is not None:
+        result["prompt_eval_cached_count"] = int(done_event["prompt_eval_cached_count"])
     if prompt_eval_count is not None and eval_count is not None:
         result.update(
-            prompt_eval_count=int(prompt_eval_count),
             eval_count=int(eval_count),
             total_count=int(prompt_eval_count) + int(eval_count),
         )
@@ -309,7 +314,12 @@ async def _event_stream(
     """Yield SSE events from the tool-augmented chat loop."""
     runtime = request.app.state.settings
     store = request.app.state.session_store
+    initial_session = store.get(session_id) if session_id else None
+    history_epoch = initial_session.get("_file_epoch") if initial_session else None
     raw_messages = payload.get("messages", [])
+    sent_at = None
+    if not raw_messages or raw_messages[-1].get("role", "user") == "user":
+        sent_at = datetime.now(UTC).astimezone().isoformat(timespec="seconds")
     user_content = _limit_text(
         str(raw_messages[-1].get("content", "") or "") if raw_messages else "",
         runtime.max_message_chars,
@@ -325,8 +335,14 @@ async def _event_stream(
         if saved:
             return
         saved = True
-        if session_id and (user_content or file_ids) and store.get(session_id) is not None:
-            store.add_message(session_id, "user", user_content, attachments=file_ids)
+        if session_id and (user_content or file_ids):
+            current_session = store.get(session_id)
+            # A request already in flight must not repopulate a cleared history.
+            if current_session is None or current_session.get("_file_epoch") != history_epoch:
+                return
+            store.add_message(
+                session_id, "user", user_content, attachments=file_ids, sent_at=sent_at,
+            )
             if assistant_text or assistant_files:
                 store.add_message(
                     session_id,
@@ -344,7 +360,7 @@ async def _event_stream(
             worker_events(
                 runtime, store, payload, session_id,
                 app_settings=app_settings, connection_settings=connection,
-                before_close=save_accepted,
+                before_close=save_accepted, sent_at=sent_at,
             )
         ) as events:
             async for event in events:
@@ -399,6 +415,7 @@ async def _chat_event_stream(
     *,
     app_settings: dict[str, Any] | None = None,
     connection: OllamaConnection | None = None,
+    sent_at: str | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Core chat loop yielding events. Exceptions are converted to SSE error events."""
     model = payload.get("model") or request.app.state.settings.default_model
@@ -425,11 +442,12 @@ async def _chat_event_stream(
     sent_done = False
 
     try:
-        session_messages: list[Message] = []
+        stored_messages: list[dict[str, Any]] = []
         if session_id:
             session = store.get(session_id)
             if session is not None:
-                session_messages = _parse_messages(session.get("messages", []))
+                stored_messages = session.get("messages", [])
+        session_messages = _parse_messages(stored_messages)
 
         raw_messages = list(payload.get("messages", []))
         if raw_messages:
@@ -503,21 +521,24 @@ async def _chat_event_stream(
                 current = str(raw_messages[-1].get("content", "") or "")
                 raw_messages[-1]["content"] = f"{current}\n\n" + "\n\n".join(notices)
 
-        messages = _parse_messages(raw_messages)
-        if session_messages:
-            messages = session_messages + messages
+        registry = await _build_registry(session_id, store, [
+            message.content or "" for message in session_messages if message.role == "user"
+        ] + [
+            user_content for message in raw_messages[-1:] if message.get("role", "user") == "user"
+        ])
+
+        new_messages = _parse_messages(raw_messages)
+        for stored_message, stored in zip(session_messages, stored_messages, strict=True):
+            _append_sent_at(stored_message, stored.get("sent_at"))
+        if new_messages:
+            _append_sent_at(new_messages[-1], sent_at)
+        messages = session_messages + new_messages
 
         # Prepend a system prompt to encourage efficient tool usage when tools
         # are available. Avoid duplicate injection if the session already has
         # a system message.
         if not any(getattr(m, "role", None) == "system" for m in messages):
             messages.insert(0, Message(role="system", content=system_prompt))
-
-        registry = await _build_registry(session_id, store, [
-            message.content or "" for message in session_messages if message.role == "user"
-        ] + [
-            user_content for message in raw_messages[-1:] if message.get("role", "user") == "user"
-        ])
 
         total_image_bytes = sum(
             len(img.value) for img in (getattr(messages[-1], "images", None) or [])

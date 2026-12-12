@@ -267,6 +267,13 @@ def test_token_counts_extracts_from_object() -> None:
 def test_token_counts_returns_none_when_missing() -> None:
     assert _token_counts({}) is None
     assert _token_counts(None) is None
+    assert _token_counts({"prompt_eval_count": 10, "prompt_eval_cached_count": 0}) == {
+        "prompt_eval_count": 10,
+        "prompt_eval_cached_count": 0,
+    }
+    assert _token_counts({"prompt_eval_count": 10, "prompt_eval_cached_count": 11}) == {
+        "prompt_eval_count": 10,
+    }
 
 
 @pytest.mark.parametrize("kind", ["builtin", "mcp", "mixed"])

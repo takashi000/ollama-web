@@ -1,6 +1,7 @@
 """Regression coverage for Ollama credentials, providers, and settings migration."""
 
 import json
+from datetime import datetime
 
 import httpx
 import pytest
@@ -12,6 +13,7 @@ from ollama_web.app import create_app
 from ollama_web.config import settings
 from ollama_web.context_budget import ResultBudget
 from ollama_web.ollama_connection import CLOUD_HOST, OllamaConnection, use_connection
+from ollama_web.sessions import SessionStore
 from ollama_web.settings_store import REMOVED_OPTIONS, load_app_settings, save_app_settings
 from ollama_web.tools.registry import default_registry
 from ollama_web.tools.scrape import scrape_url
@@ -89,10 +91,10 @@ def test_sdk_bearer_is_limited_to_the_official_cloud(monkeypatch):
             return httpx.Response(302, headers={"location": "https://other.example/"})
         return httpx.Response(200, json={"models": []})
 
-    actual_client = llm.ollama.Client
+    actual_client = llm._OllamaClient
     monkeypatch.setenv("OLLAMA_API_KEY", "fixture-environment")
     monkeypatch.setattr(
-        llm.ollama, "Client",
+        llm, "_OllamaClient",
         lambda **kwargs: actual_client(**kwargs, transport=httpx.MockTransport(respond)),
     )
     with use_connection(OllamaConnection(key="fixture-runtime")):
@@ -122,6 +124,55 @@ def test_saved_endpoint_reaches_models_page_and_chat_worker(tmp_path):
         })
         assert '"content": "done"' in response.text
         assert app.requests[0]["options"]["min_p"] == 0.05
+
+
+def test_chat_round_trips_sent_at_and_cache_counts_in_existing_session(tmp_path):
+    with running_app(tmp_path, mode="budget") as app:
+        store = SessionStore(tmp_path)
+        store.add_message(app.session, "user", "legacy question")
+        store.add_message(app.session, "assistant", "legacy reply")
+        historical_time = "2026-12-11T23:59:59+09:00"
+        store.add_message(app.session, "user", "earlier question", sent_at=historical_time)
+        store.add_message(app.session, "assistant", "earlier reply")
+        file = store.add_file(app.session, "note.txt", b"sample", "text/plain", "sample")
+        session_path = f"/api/sessions/{app.session}"
+
+        for index, cache_count in enumerate((196, 0, None)):
+            app.cached_tokens = cache_count
+            content = ("today's question", "follow-up", "")[index]
+            messages = [{"role": "user", "content": content, "sent_at": "client value"}]
+            payload = {"session_id": app.session, "model": "fixture", "messages": messages}
+            if not content:
+                payload.update(messages=[], file_ids=[file.id])
+            response = app.client.post("/api/chat", headers=app.headers, json=payload)
+            response.raise_for_status()
+            events = [
+                json.loads(line.removeprefix("data: "))
+                for line in response.text.splitlines() if line.startswith("data: ")
+            ]
+            assert events[-1]["type"] == "done"
+            saved = app.client.get(session_path).json()
+            completed = saved["messages"][-1]["token_count"]
+            assert saved["token_count"] == completed
+            for stats in (events[-1], completed):
+                assert stats["prompt_eval_count"] == 200
+                assert stats.get("prompt_eval_cached_count") == cache_count
+                assert ("prompt_eval_cached_count" in stats) is (cache_count is not None)
+
+            user = saved["messages"][-2]
+            assert user["content"] == content
+            sent_at = datetime.fromisoformat(user["sent_at"])
+            assert sent_at.utcoffset() is not None and sent_at.microsecond == 0
+            request = app.requests[index]["messages"]
+            assert request[-1]["content"].endswith(f"Sent at: {user['sent_at']}")
+            assert request[1] == {"role": "user", "content": "legacy question"}
+            assert "sent_at" not in saved["messages"][0]
+            assert request[3]["content"] == f"earlier question\n\nSent at: {historical_time}"
+            if index:
+                previous = app.requests[index - 1]["messages"]
+                assert request[:len(previous)] == previous
+            if not content:
+                assert user["attachments"] == [file.id]
 
 
 def test_web_providers_use_the_hosted_api_and_keep_pagination(monkeypatch):

@@ -71,6 +71,22 @@ def test_stop_does_not_affect_another_request_and_allows_resend(tmp_path):
         assert '"content": "done"' in response.text
 
 
+def test_cleared_history_stays_empty_when_an_inflight_chat_finishes(tmp_path):
+    with running_app(tmp_path, mode="stream") as app:
+        session = f"/api/sessions/{app.session}"
+        with app.client.stream("POST", "/api/chat", headers=app.headers, json={
+            "session_id": app.session, "messages": [{"role": "user", "content": "pending"}],
+        }) as response:
+            lines = response.iter_lines()
+            assert any("partial" in line for line in lines)
+            assert app.client.delete(f"{session}/messages", headers=app.headers).is_success
+            app.release.set()
+            assert any('"type": "done"' in line for line in lines)
+        saved = app.client.get(session).json()
+        assert saved["messages"] == []
+        assert "token_count" not in saved
+
+
 def test_non_cooperative_pdf_parser_is_killed(tmp_path, monkeypatch):
     monkeypatch.setattr(chat_worker, "_child", blocked_pdf_worker)
     with running_app(tmp_path, mode="normal") as app:
