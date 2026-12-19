@@ -16,11 +16,12 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from .auth import AuthMiddleware
+from .chat_jobs import ChatJobs
 from .config import settings
 from .middleware import SecurityHeadersMiddleware
 from .ollama_connection import OllamaCredentials
 from .routes import auth as auth_route
-from .routes import chat as chat_route
+from .routes import chat_jobs as chat_jobs_route
 from .routes import mcp as mcp_route
 from .routes import models as models_route
 from .routes import pages as pages_route
@@ -61,11 +62,15 @@ async def _lifespan(app: Starlette) -> AsyncIterator[None]:
     logger.addHandler(handler)
     try:
         install_proactor_cleanup_guard()
+        app.state.chat_jobs.recover()
         yield
     finally:
-        logger.removeHandler(handler)
-        handler.close()
-        logger.setLevel(previous_level)
+        try:
+            await app.state.chat_jobs.shutdown()
+        finally:
+            logger.removeHandler(handler)
+            handler.close()
+            logger.setLevel(previous_level)
 
 
 def create_app() -> Starlette:
@@ -76,7 +81,15 @@ def create_app() -> Starlette:
         Route("/api/auth/logout", auth_route.logout, methods=["POST"], name="auth_logout"),
         Route("/api/auth/status", auth_route.status, methods=["GET"], name="auth_status"),
         Route("/", pages_route.index, name="index"),
-        Route("/api/chat", chat_route.chat, methods=["POST"], name="chat"),
+        Route("/api/sessions/{session_id}/chat-jobs", chat_jobs_route.start, methods=["POST"]),
+        Route(
+            "/api/sessions/{session_id}/chat-jobs/{job_id}/events",
+            chat_jobs_route.job, methods=["GET"],
+        ),
+        Route(
+            "/api/sessions/{session_id}/chat-jobs/{job_id}/cancel",
+            chat_jobs_route.job, methods=["POST"],
+        ),
         Route("/api/models", models_route.get_models, methods=["GET"], name="models"),
         Route(
             "/api/models/{model:path}/capabilities",
@@ -171,6 +184,7 @@ def create_app() -> Starlette:
     app.state.settings = settings
     app.state.ollama_credentials = OllamaCredentials()
     app.state.session_store = SessionStore(settings.data_dir)
+    app.state.chat_jobs = ChatJobs(app.state.session_store, settings)
     app.state.tool_names = ["web_search", "scrape_url", "search_and_fetch", "attachments"]
     return app
 

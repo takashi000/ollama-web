@@ -27,6 +27,7 @@
     "upload_failed": "ファイルのアップロードに失敗しました",
     "attachment_label": "添付: {names}",
     "attachment_files": "添付ファイル: {names}",
+    "stopping": "停止中…",
     "stopped": "生成を停止しました",
     "error_prefix": "エラー: {message}",
     "generating": "ollama が回答を生成中…",

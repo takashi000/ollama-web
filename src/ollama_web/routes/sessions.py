@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any, cast
@@ -11,6 +12,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 
 from ..sessions import SessionStore, is_valid_id
+from .chat_jobs import get_jobs
 
 logger = logging.getLogger("ollama_web.sessions")
 
@@ -19,6 +21,21 @@ _UPLOAD_CHUNK_SIZE = 1024 * 1024
 
 def _get_store(request: Request) -> SessionStore:
     return cast(SessionStore, request.app.state.session_store)
+
+
+def _public_session(session: dict[str, Any]) -> dict[str, Any]:
+    session.pop("_file_epoch", None)
+    session.pop("_url_index_secret", None)
+    for message in session["messages"]:
+        job = message.pop("_chat_job", None)
+        if job and job["state"] == "interrupted":
+            message["chat_status"] = "interrupted"
+    return session
+
+
+async def _invalidate_chat(request: Request, session_id: str) -> None:
+    if task := get_jobs(request).invalidate(session_id):
+        await asyncio.shield(task)
 
 
 async def list_sessions(request: Request) -> JSONResponse:
@@ -44,9 +61,9 @@ async def get_session(request: Request) -> JSONResponse:
     if session is None:
         return JSONResponse({"error": "Session not found"}, status_code=404)
     session["files"] = [file.to_dict() for file in store.list_files(session_id)]
-    session.pop("_file_epoch", None)
-    session.pop("_url_index_secret", None)
-    return JSONResponse(session)
+    active = get_jobs(request).active.get(session_id)
+    session["active_chat_job"] = active.summary() if active and not active.invalidated else None
+    return JSONResponse(_public_session(session))
 
 
 async def delete_session(request: Request) -> JSONResponse:
@@ -57,6 +74,7 @@ async def delete_session(request: Request) -> JSONResponse:
     ok = store.delete(session_id)
     if not ok:
         return JSONResponse({"error": "Session not found"}, status_code=404)
+    await _invalidate_chat(request, session_id)
     return JSONResponse({"deleted": True})
 
 
@@ -169,5 +187,5 @@ async def clear_messages(request: Request) -> JSONResponse:
     session = store.clear_messages(session_id)
     if session is None:
         return JSONResponse({"error": "Session not found"}, status_code=404)
-    session.pop("_file_epoch", None)
-    return JSONResponse({"cleared": True, "session": session})
+    await _invalidate_chat(request, session_id)
+    return JSONResponse({"cleared": True, "session": _public_session(session)})

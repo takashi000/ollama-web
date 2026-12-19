@@ -74,7 +74,7 @@ def test_saved_files_panel_is_removed_and_new_upload_still_attaches(tmp_path, br
             })
         file_id = uploaded.value.json()["files"][0]["id"]
         expect(page.locator("#attachments")).to_contain_text("new.txt")
-        with page.expect_request("**/api/chat") as request:
+        with page.expect_request("**/api/sessions/*/chat-jobs") as request:
             page.locator("#send-btn").click()
         assert request.value.post_data_json["file_ids"] == [file_id]
 
@@ -134,7 +134,7 @@ def test_enter_inserts_newlines_and_button_sends(tmp_path, browser_page, languag
         login(page, app)
         chat_requests = []
         page.on("request", lambda request: chat_requests.append(request)
-                if request.url.endswith("/api/chat") else None)
+                if request.url.endswith("/chat-jobs") else None)
         input_box = page.locator("#input")
         expect(input_box).to_have_attribute(
             "placeholder",
@@ -455,18 +455,42 @@ def test_stop_button_reaps_worker_and_discards_late_output(tmp_path, browser_pag
         page.get_by_text("done", exact=True).first.wait_for()
 
 
-def test_closing_tab_stops_stream(tmp_path, browser_page):
+def test_closing_tab_and_switching_sessions_keep_job_running(tmp_path, browser_page):
+    from playwright.sync_api import expect
+
     page = browser_page
-    with running_app(tmp_path / "app", mode="llm") as app:
+    with running_app(tmp_path / "app", mode="stream") as app:
+        other = app.client.post("/api/sessions", headers=app.headers).json()["id"]
         login(page, app)
+        page.locator(f'[data-id="{app.session}"]').click()
         page.locator("#input").fill("research")
         page.locator("#send-btn").click()
-        pid = wait_for(lambda: app.worker_pids() and app.worker_pids()[-1])
-        assert app.entered.wait(20)
-        started = time.monotonic()
+        expect(page.locator("#chat")).to_contain_text("partial")
+        pid = app.worker_pids()[-1]
+        page.locator(f'[data-id="{other}"]').click()
+        expect(page.locator("#send-btn")).to_be_enabled()
+        expect(page.locator("#chat")).not_to_contain_text("partial")
+        page.locator(f'[data-id="{app.session}"]').click()
+        expect(page.locator("#chat")).to_contain_text("partial")
+        expect(page.locator("#send-btn")).to_be_disabled()
         page.close()
-        wait_for(lambda: not alive(pid), timeout=3)
-        assert time.monotonic() - started < 3
+        assert alive(pid)
+
+        browser = page.context.browser
+        assert browser is not None
+        mobile = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True)
+        try:
+            reopened = mobile.new_page()
+            login(reopened, app)
+            reopened.locator("#menu-btn").click()
+            reopened.locator(f'[data-id="{app.session}"]').click()
+            expect(reopened.locator("#chat")).to_contain_text("partial")
+            app.release.set()
+            expect(reopened.locator("#chat")).to_contain_text("partialLATE")
+            expect(reopened.locator("#send-btn")).to_be_enabled()
+            assert "partialLATE" in app.client.get(f"/api/sessions/{app.session}").text
+        finally:
+            mobile.close()
 
 
 @pytest.mark.parametrize("finish_race", [False, True])
@@ -489,6 +513,7 @@ def test_stop_and_immediate_resend(tmp_path, browser_page, finish_race):
         page.locator("#input").fill("second request")
         page.locator("#send-btn").click()
         page.get_by_text("done", exact=True).first.wait_for()
+        expect(page.locator("#send-btn")).to_be_enabled()
         wait_for(lambda: not alive(old_pid), timeout=3)
         app.release.set()
         sessions = app.client.get("/api/sessions").json()["sessions"]
@@ -501,6 +526,7 @@ def test_stop_and_immediate_resend(tmp_path, browser_page, finish_race):
         assert len(answers) == 2
         assert answers[0] in {"partial", "partialLATE"}
         assert answers[1] == "done"
+        assert app.requests[-1]["messages"][2] == {"role": "assistant", "content": answers[0]}
 
 
 @pytest.mark.skipif(not os.environ.get("OLLAMA_WEB_LIVE_MODEL"), reason="Set live model explicitly")

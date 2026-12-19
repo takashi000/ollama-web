@@ -269,8 +269,12 @@ The cutoff checks full input usage to stop additional retrieval; it never blocks
 answers or the final answer after retrieval stops. Per-call result sizes are adjusted
 automatically and Ollama measurements correct usage estimates.
 See [tool retrieval cutoff](docs/tools-schema.md#ツール取得の停止ラインと設定) for capacity resolution and limitations.
-Stop aborts the existing chat connection and ends its local worker and owned
-stdio processes. Work already accepted by an external server may continue.
+A chat continues on the WebUI server when you switch conversations, close the
+browser, or lose connectivity. Reopen the conversation to see its progress or
+saved answer. Each conversation runs one chat at a time.
+Stop ends the chat job and its local worker and owned stdio processes, keeping
+the answer received so far. Work already accepted by an external server may
+continue. Restarting the WebUI server interrupts running chats.
 See [tool result handling](docs/tools-schema.md) for details.
 Set `OLLAMA_WEB_LIVE_MODEL` to an installed model to include live Ollama tests.
 

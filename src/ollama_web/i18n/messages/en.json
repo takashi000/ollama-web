@@ -27,6 +27,7 @@
     "upload_failed": "Failed to upload files",
     "attachment_label": "Attached: {names}",
     "attachment_files": "Attached files: {names}",
+    "stopping": "Stopping…",
     "stopped": "Generation stopped",
     "error_prefix": "Error: {message}",
     "generating": "ollama is generating a response…",

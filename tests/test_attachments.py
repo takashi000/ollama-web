@@ -219,21 +219,23 @@ if _REQUESTED_REAL_MODEL:
 
 def _chat(app, prompt, file_ids=()):
     local = not app.model.endswith(":cloud")
-    with app.client.stream(
-        "POST",
-        "/api/chat",
-        headers=app.headers,
-        timeout=210,
-        json={
-            "session_id": app.session,
-            "model": app.model,
-            "file_ids": list(file_ids),
-            "think": True if local else None,
-            "messages": [{"role": "user", "content": f"/no_think\n{prompt}" if local else prompt}],
-        },
-    ) as stream:
-        stream.raise_for_status()
-        events = [json.loads(line[6:]) for line in stream.iter_lines() if line.startswith("data: ")]
+    response = app.chat({
+        "model": app.model,
+        "file_ids": list(file_ids),
+        "think": True if local else None,
+        "messages": [{"role": "user", "content": f"/no_think\n{prompt}" if local else prompt}],
+    }, timeout=210)
+    response.raise_for_status()
+    events = []
+    for line in response.text.splitlines():
+        if not line.startswith("data: "):
+            continue
+        event = json.loads(line[6:])
+        if event["type"] == "snapshot":
+            events = [*event["tools"], {"type": "delta", "content": event["content"]}]
+        else:
+            events.append(event)
+    assert events[-1]["state"] == "completed", events
     with (app.directory / "attachment-smoke.jsonl").open("a", encoding="utf-8") as log:
         for event in events:
             if event["type"] in {"tool_start", "tool_end", "error"}:

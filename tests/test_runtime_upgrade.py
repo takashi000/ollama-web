@@ -120,7 +120,9 @@ def test_japanese_existing_data_and_cp932_upload_roundtrip(tmp_path, monkeypatch
     with TestClient(create_app()) as client:
         login = client.post("/api/auth/login", json={"pin": "123456"})
         csrf = {"X-CSRF-Token": login.headers["x-csrf-token"]}
-        assert client.get(f"/api/sessions/{session['id']}").json() == session
+        assert client.get(f"/api/sessions/{session['id']}").json() == {
+            **session, "active_chat_job": None,
+        }
         upload = client.post(
             f"/api/sessions/{session['id']}/files",
             headers=csrf,

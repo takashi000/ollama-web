@@ -117,8 +117,7 @@ def test_saved_endpoint_reaches_models_page_and_chat_worker(tmp_path):
         assert app.client.get("/api/models").json() == {"models": ["fixture"]}
         assert "tools" in app.client.get("/api/models/fixture/capabilities").json()["capabilities"]
         assert '<option value="fixture"' in app.client.get("/").text
-        response = app.client.post("/api/chat", headers=app.headers, json={
-            "session_id": app.session,
+        response = app.chat({
             "model": "fixture",
             "messages": [{"role": "user", "content": "hello"}],
         })
@@ -141,16 +140,16 @@ def test_chat_round_trips_sent_at_and_cache_counts_in_existing_session(tmp_path)
             app.cached_tokens = cache_count
             content = ("today's question", "follow-up", "")[index]
             messages = [{"role": "user", "content": content, "sent_at": "client value"}]
-            payload = {"session_id": app.session, "model": "fixture", "messages": messages}
+            payload = {"model": "fixture", "messages": messages}
             if not content:
                 payload.update(messages=[], file_ids=[file.id])
-            response = app.client.post("/api/chat", headers=app.headers, json=payload)
+            response = app.chat(payload)
             response.raise_for_status()
             events = [
                 json.loads(line.removeprefix("data: "))
                 for line in response.text.splitlines() if line.startswith("data: ")
             ]
-            assert events[-1]["type"] == "done"
+            assert events[-1]["type"] == "terminal"
             saved = app.client.get(session_path).json()
             completed = saved["messages"][-1]["token_count"]
             assert saved["token_count"] == completed

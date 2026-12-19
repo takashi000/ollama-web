@@ -1,4 +1,4 @@
-"""Request-owned chat processes. Only the parent may persist generated output."""
+"""Job-owned chat processes. Only the parent may persist generated output."""
 
 from __future__ import annotations
 
@@ -9,15 +9,13 @@ import os
 import signal
 import subprocess
 import time
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator
 from dataclasses import fields
 from multiprocessing.connection import Connection
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, cast
 
 import anyio
-from starlette.requests import Request
 
 from .config import Settings, settings
 from .ollama_connection import OllamaConnection, OllamaCredentials, use_connection
@@ -101,9 +99,6 @@ def _child(connection: Connection, stop: Any, runtime: Settings,
     worker_logger.setLevel(logging.INFO)
     worker_logger.addHandler(handler)
     store = _WorkerStore(runtime.data_dir, connection, snapshot)
-    request = cast(Request, SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(
-        settings=settings, session_store=store,
-    ))))
 
     async def run() -> None:
         from .routes.chat import _chat_event_stream
@@ -111,7 +106,7 @@ def _child(connection: Connection, stop: Any, runtime: Settings,
         async def produce() -> None:
             with use_connection(connection_settings):
                 async for event in _chat_event_stream(
-                    request, payload, session_id,
+                    runtime, store, payload, session_id,
                     app_settings=app_settings, connection=connection_settings, sent_at=sent_at,
                 ):
                     if stop.is_set():
@@ -270,14 +265,15 @@ async def worker_events(
     *,
     app_settings: dict[str, Any] | None = None,
     connection_settings: OllamaConnection | None = None,
-    before_close: Callable[[], None] | None = None,
+    snapshot: dict[str, Any] | None = None,
     sent_at: str | None = None,
 ) -> AsyncGenerator[dict[str, Any]]:
-    """Run one chat and reap its entire local process tree on close/disconnect."""
+    """Run one chat and reap its entire local process tree on close."""
     ctx = mp.get_context("spawn")
     parent, child = ctx.Pipe()
     stop = ctx.Event()
-    snapshot = store.get(session_id) if session_id else None
+    if snapshot is None and session_id:
+        snapshot = store.get(session_id)
     if app_settings is None:
         app_settings = load_app_settings(runtime.data_dir, runtime.language)
     if connection_settings is None:
@@ -315,7 +311,12 @@ async def worker_events(
                     yield value
                 elif kind == "file":
                     # No await between accepting and committing a file.
-                    if value[0] != session_id or not session_id or store.get(session_id) is None:
+                    current = store.get(session_id) if session_id else None
+                    if (
+                        not session_id or value[0] != session_id or current is None
+                        or snapshot is None
+                        or current.get("_file_epoch") != snapshot.get("_file_epoch")
+                    ):
                         raise ValueError("Generated file belongs to an unavailable session")
                     parent.send(store.add_file(*value))
                 elif kind in {"url_reserve", "url_release", "url_save"}:
@@ -355,13 +356,6 @@ async def worker_events(
             stop.set()
             if session_id:
                 store.release_url_import(session_id, url_owner)
-            # Commit the accepted prefix before waiting for worker teardown, so
-            # an immediately submitted next request sees the partial answer.
-            if before_close is not None:
-                try:
-                    before_close()
-                except Exception:
-                    logger.exception("failed to save chat before worker cleanup")
             deadline = time.monotonic() + 1.0
             while started and process.is_alive() and time.monotonic() < deadline:
                 await anyio.sleep(0.01)

@@ -1,35 +1,27 @@
-"""SSE streaming chat endpoint."""
+"""Build model input and run the tool-augmented conversation."""
 
 from __future__ import annotations
 
 import functools
 import html
 import inspect
-import json
 import logging
 from collections.abc import AsyncIterator
-from contextlib import aclosing
-from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any
 
-import anyio
 from ollama import Message
 from ollama._types import Image as OllamaImage
-from starlette.requests import Request
-from starlette.responses import StreamingResponse
-from starlette.types import Receive, Scope, Send
 
-from ..chat_worker import worker_events
+from ..config import Settings
 from ..mcp import (
     collect_mcp_tools,
     load_mcp_config,
     make_mcp_executor,
     present_mcp_attachment_tool,
 )
-from ..ollama_connection import OllamaConnection, connection_from_request
+from ..ollama_connection import OllamaConnection
 from ..prompts import get_prompt
 from ..sessions import SessionStore, is_valid_id
-from ..settings_store import load_app_settings
 from ..tools.attachments import (
     AttachmentAccess,
     cached_url_result,
@@ -306,123 +298,19 @@ def _token_count_from_done(
     return result
 
 
-async def _event_stream(
-    request: Request,
-    payload: dict[str, Any],
-    session_id: str | None,
-) -> AsyncIterator[bytes]:
-    """Yield SSE events from the tool-augmented chat loop."""
-    runtime = request.app.state.settings
-    store = request.app.state.session_store
-    initial_session = store.get(session_id) if session_id else None
-    history_epoch = initial_session.get("_file_epoch") if initial_session else None
-    raw_messages = payload.get("messages", [])
-    sent_at = None
-    if not raw_messages or raw_messages[-1].get("role", "user") == "user":
-        sent_at = datetime.now(UTC).astimezone().isoformat(timespec="seconds")
-    user_content = _limit_text(
-        str(raw_messages[-1].get("content", "") or "") if raw_messages else "",
-        runtime.max_message_chars,
-    )
-    file_ids = [str(f) for f in payload.get("file_ids", []) if is_valid_id(str(f))]
-    assistant_text = ""
-    assistant_files: list[str] = []
-    done: dict[str, Any] | None = None
-    saved = False
-
-    def save_accepted() -> None:
-        nonlocal saved
-        if saved:
-            return
-        saved = True
-        if session_id and (user_content or file_ids):
-            current_session = store.get(session_id)
-            # A request already in flight must not repopulate a cleared history.
-            if current_session is None or current_session.get("_file_epoch") != history_epoch:
-                return
-            store.add_message(
-                session_id, "user", user_content, attachments=file_ids, sent_at=sent_at,
-            )
-            if assistant_text or assistant_files:
-                store.add_message(
-                    session_id,
-                    "assistant",
-                    assistant_text,
-                    attachments=assistant_files,
-                    token_count=_token_count_from_done(done, int((done or {}).get("num_ctx", 0))),
-                )
-
-    app_settings = load_app_settings(runtime.data_dir, runtime.language)
-    connection = connection_from_request(request, app_settings)
-    try:
-        yield b":\n\n"
-        async with aclosing(
-            worker_events(
-                runtime, store, payload, session_id,
-                app_settings=app_settings, connection_settings=connection,
-                before_close=save_accepted, sent_at=sent_at,
-            )
-        ) as events:
-            async for event in events:
-                if event.get("type") == "delta":
-                    assistant_text = _limit_text(
-                        assistant_text + event.get("content", ""), runtime.max_message_chars
-                    )
-                elif event.get("type") == "error":
-                    assistant_text = f"[ERROR] {event.get('message', '')}"
-                elif event.get("type") == "done":
-                    done = event
-                elif event.get("type") == "tool_end":
-                    for media in event.get("media", []):
-                        file_id = str(media.get("id", ""))
-                        if is_valid_id(file_id) and file_id not in assistant_files:
-                            assistant_files.append(file_id)
-                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n".encode()
-    except Exception as exc:
-        logger.exception("chat worker failed")
-        assistant_text = f"[ERROR] {exc}"
-        yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n".encode()
-    finally:
-        # Only accepted events are saved, once, even on disconnect.
-        save_accepted()
-
-
-class ChatStreamingResponse(StreamingResponse):
-    """Listen for disconnect even while a worker produces no response bytes."""
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        try:
-            async with anyio.create_task_group() as group:
-
-                async def stream() -> None:
-                    try:
-                        await self.stream_response(send)
-                    finally:
-                        group.cancel_scope.cancel()
-
-                group.start_soon(stream)
-                await self.listen_for_disconnect(receive)
-                group.cancel_scope.cancel()
-        finally:
-            with anyio.CancelScope(shield=True):
-                await cast(Any, self.body_iterator).aclose()
-
-
 async def _chat_event_stream(
-    request: Request,
+    runtime_settings: Settings,
+    store: SessionStore,
     payload: dict[str, Any],
     session_id: str | None,
     *,
-    app_settings: dict[str, Any] | None = None,
-    connection: OllamaConnection | None = None,
-    sent_at: str | None = None,
+    app_settings: dict[str, Any],
+    connection: OllamaConnection,
+    sent_at: str | None,
 ) -> AsyncIterator[dict[str, Any]]:
-    """Core chat loop yielding events. Exceptions are converted to SSE error events."""
-    model = payload.get("model") or request.app.state.settings.default_model
+    """Run the model and tools and emit progress events to the parent process."""
+    model = payload.get("model") or runtime_settings.default_model
     think = payload.get("think")
-    runtime_settings = request.app.state.settings
-    if app_settings is None:
-        app_settings = load_app_settings(runtime_settings.data_dir, runtime_settings.language)
     language = str(app_settings["ui"]["language"])
     ollama_settings = app_settings["ollama"]
     ollama_options = dict(ollama_settings["options"])
@@ -434,7 +322,6 @@ async def _chat_event_stream(
     except (TypeError, ValueError):
         num_ctx = 0
 
-    store: SessionStore = request.app.state.session_store
     file_ids: list[str] = [
         str(file_id) for file_id in payload.get("file_ids", []) if is_valid_id(str(file_id))
     ]
@@ -453,7 +340,7 @@ async def _chat_event_stream(
         if raw_messages:
             user_content = _limit_text(
                 str(raw_messages[-1].get("content", "") or ""),
-                request.app.state.settings.max_message_chars,
+                runtime_settings.max_message_chars,
             )
             raw_messages[-1]["content"] = user_content
 
@@ -462,7 +349,7 @@ async def _chat_event_stream(
         if file_ids and not raw_messages:
             raw_messages.append({"role": "user", "content": ""})
 
-        host = connection.host if connection else runtime_settings.ollama_host
+        host = connection.host
 
         from ollama_web import llm  # local import to avoid circular at module load
 
@@ -485,7 +372,7 @@ async def _chat_event_stream(
         if session_id and file_ids:
             attachment_budget = max(
                 0,
-                request.app.state.settings.max_message_chars - len(user_content) - 256,
+                runtime_settings.max_message_chars - len(user_content) - 256,
             )
             attachment_ctx = _attachment_context(
                 store,
@@ -572,51 +459,9 @@ async def _chat_event_stream(
     except Exception as exc:  # noqa: BLE001
         from ollama_web.llm import ollama_error_message
 
-        message = ollama_error_message(exc, connection.host if connection else None)
+        message = ollama_error_message(exc, connection.host)
         error_msg = f"Stream failed: {message}"
         logger.error("chat stream failed: %s", error_msg)
         yield {"type": "error", "message": error_msg}
     if not sent_done:
         yield {"type": "done"}
-
-
-async def chat(request: Request) -> StreamingResponse:
-    """POST /api/chat: stream chat events as Server-Sent Events."""
-    try:
-        body = await request.body()
-        if len(body) > request.app.state.settings.max_message_chars * 4:
-            data = json.dumps(
-                {"type": "error", "message": "Request body too large"},
-                ensure_ascii=False,
-            )
-            return StreamingResponse(
-                _single_event(data),
-                media_type="text/event-stream",
-                status_code=413,
-            )
-        payload = json.loads(body.decode("utf-8"))
-    except Exception as exc:
-        logger.error("failed to parse request json: %s", exc)
-        data = json.dumps({"type": "error", "message": f"Invalid JSON: {exc}"}, ensure_ascii=False)
-        return StreamingResponse(
-            _single_event(data),
-            media_type="text/event-stream",
-        )
-
-    session_id = payload.get("session_id")
-    msg_count = len(payload.get("messages", []))
-    logger.info(
-        "chat request model=%s session=%s messages=%d",
-        payload.get("model"),
-        session_id,
-        msg_count,
-    )
-    return ChatStreamingResponse(
-        _event_stream(request, payload, session_id),
-        media_type="text/event-stream",
-    )
-
-
-async def _single_event(data: str) -> AsyncIterator[bytes]:
-    """Yield a single SSE event and finish."""
-    yield f"data: {data}\n\n".encode()

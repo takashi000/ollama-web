@@ -34,8 +34,14 @@ window.addEventListener("error", (event) => {
 let currentSessionId = null;
 let currentSession = null;
 let sessionSelectionRequest = 0;
+let selectingSessionId = null;
 let pendingFiles = [];
-let abortController = null;
+let chatSubscription = null;
+let selectedJob = null;
+let stoppingJob = null;
+let creatingForSend = false;
+const submittingSessions = new Set();
+const retrySubmissions = new Map();
 let currentCapabilities = new Set();
 let stickToBottom = true;
 let pendingDeleteSessionId = null;
@@ -295,32 +301,6 @@ function addThinkingBubble(parentExtras) {
   return body;
 }
 
-function parseSseEvent(chunk) {
-  const events = [];
-  const lines = chunk.split("\n");
-  let dataBuffer = "";
-
-  function flush() {
-    if (dataBuffer !== "") {
-      events.push(dataBuffer);
-      dataBuffer = "";
-    }
-  }
-
-  for (const line of lines) {
-    if (line === "") {
-      flush();
-    } else if (line.startsWith("data: ")) {
-      const payload = line.slice(6);
-      dataBuffer = dataBuffer === "" ? payload : dataBuffer + "\n" + payload;
-    }
-    // Lines starting with ':' are comments (e.g. keepalive). All other field
-    // lines are ignored because we only care about 'data:' payloads.
-  }
-  flush();
-  return events;
-}
-
 async function loadSessions() {
   try {
     const res = await fetch("/api/sessions");
@@ -361,13 +341,15 @@ function renderSessionList(sessions) {
 }
 
 async function createSession() {
+  const selection = sessionSelectionRequest;
   document.dispatchEvent(new Event("chat-session-change"));
   try {
     const res = await csrfFetch("/api/sessions", { method: "POST" });
     if (!res.ok) throw new Error(res.statusText);
     const session = await res.json();
     await loadSessions();
-    await selectSession(session.id);
+    if (selection === sessionSelectionRequest) await selectSession(session.id);
+    return session.id;
   } catch (err) {
     console.error("failed to create session", err);
     alert(t("chat.create_failed"));
@@ -401,8 +383,12 @@ async function deleteSession(id) {
     const res = await csrfFetch(`/api/sessions/${id}`, { method: "DELETE" });
     if (!res.ok) throw new Error(res.statusText);
     if (currentSessionId === id) {
+      sessionSelectionRequest++;
+      selectingSessionId = null;
+      followChatJob(null);
       currentSessionId = null;
       currentSession = null;
+      updateChatControls();
       chatEl.innerHTML = "";
       pendingFiles = [];
       renderAttachments();
@@ -418,14 +404,28 @@ async function deleteSession(id) {
   }
 }
 
-async function selectSession(id) {
+async function selectSession(id, submittedJob = null) {
   document.dispatchEvent(new Event("chat-session-change"));
   const selection = ++sessionSelectionRequest;
+  selectingSessionId = id;
+  updateChatControls();
   try {
-    const res = await fetch(`/api/sessions/${id}`);
+    const res = await csrfFetch(`/api/sessions/${id}`);
+    if (res.status === 404 && selection === sessionSelectionRequest && currentSessionId === id) {
+      selectingSessionId = null;
+      currentSessionId = null;
+      currentSession = null;
+      pendingFiles = [];
+      followChatJob(null);
+      renderSession();
+      renderAttachments();
+      await loadSessions();
+      return true;
+    }
     if (!res.ok) throw new Error(res.statusText);
     const session = await res.json();
     if (selection !== sessionSelectionRequest) return;
+    selectingSessionId = null;
     if (currentSessionId !== session.id) {
       pendingFiles = [];
     }
@@ -434,9 +434,17 @@ async function selectSession(id) {
     stickToBottom = true;
     renderSession();
     renderAttachments();
-    renderSessionList((await (await fetch("/api/sessions")).json()).sessions || []);
+    followChatJob(session.active_chat_job || submittedJob);
+    await loadSessions();
+    return true;
   } catch (err) {
     console.error("failed to select session", err);
+    return false;
+  } finally {
+    if (selection === sessionSelectionRequest && selectingSessionId !== null) {
+      selectingSessionId = null;
+      updateChatControls();
+    }
   }
 }
 
@@ -540,6 +548,12 @@ function renderSession() {
       } catch (renderErr) {
         console.error("failed to render user message", renderErr);
         body.textContent = content;
+      }
+      if (m.chat_status === "interrupted") {
+        const status = document.createElement("div");
+        status.className = "waiting-msg";
+        status.textContent = t("chat.stopped");
+        body.appendChild(status);
       }
       if (m.attachments && m.attachments.length) {
         const info = document.createElement("div");
@@ -698,324 +712,197 @@ document.addEventListener("keydown", (e) => {
 
 modelSelect.addEventListener("change", loadModelCapabilities);
 
+function updateChatControls() {
+  const selecting = selectingSessionId !== null;
+  sendBtn.disabled = selecting || creatingForSend ||
+    submittingSessions.has(currentSessionId) || Boolean(selectedJob);
+  cancelBtn.disabled = selecting || selectedJob?.state !== "running" ||
+    stoppingJob === selectedJob?.job_id;
+}
+
+function followChatJob(job) {
+  chatSubscription?.close();
+  chatSubscription = null;
+  selectedJob = job;
+  updateChatControls();
+  if (!job) return;
+
+  const sessionId = currentSessionId;
+  const url = `/api/sessions/${sessionId}/chat-jobs/${job.job_id}/events`;
+  const source = new EventSource(url);
+  chatSubscription = source;
+  const isVisible = () => chatSubscription === source && currentSessionId === sessionId;
+  let cursor = -1;
+  let message = null;
+  let content = "";
+  let thinkingBody = null;
+  let pendingTools = [];
+  let status = "";
+  let notice = "";
+  let frame = null;
+
+  function paint() {
+    frame = null;
+    if (!isVisible() || !message) return;
+    const fallback = status || t("chat.generating");
+    message.body.textContent = content || notice || fallback;
+    message.body.style.whiteSpace = "pre-wrap";
+    message.body.style.color = content ? "" : "var(--muted)";
+    if ((content || notice) && selectedJob.state === "stopping") {
+      const label = document.createElement("div");
+      label.textContent = t("chat.stopping");
+      label.style.color = "var(--muted)";
+      message.body.appendChild(label);
+    }
+    if (stickToBottom) chatEl.scrollTop = chatEl.scrollHeight;
+  }
+
+  function showTool(event) {
+    if (event.type === "tool_start") {
+      pendingTools.push(addToolBubble(message.extras, event.name, event.arguments));
+    } else {
+      const bubble = pendingTools.shift();
+      if (!bubble) return;
+      bubble.sum.textContent = bubble.sum.textContent.replace(t("status.running"), t("status.done"));
+      bubble.result.textContent = event.result || "";
+      renderMediaFiles(bubble.result, event.media || []);
+    }
+  }
+
+  source.onmessage = async ({ data }) => {
+    if (!isVisible()) return;
+    const event = JSON.parse(data);
+    if (event.type === "terminal") {
+      if (selectingSessionId !== null) return;
+      source.close();
+      chatSubscription = null;
+      const selection = sessionSelectionRequest;
+      const refreshed = await selectSession(sessionId);
+      if (!refreshed && currentSessionId === sessionId && sessionSelectionRequest === selection + 1) {
+        setTimeout(() => {
+          if (currentSessionId === sessionId && selectedJob?.job_id === job.job_id &&
+              !chatSubscription) followChatJob(job);
+        }, 1000);
+        return;
+      }
+      if (currentSessionId !== sessionId || sessionSelectionRequest !== selection + 1 || selectedJob) return;
+      if (event.context_budget || event.num_ctx) updateTokenGaugeFromCounts(event);
+      const last = currentSession.messages.at(-1);
+      const savedError = last?.role === "assistant" && last.content?.startsWith("[ERROR]");
+      if ((event.error && !savedError) || (event.warning && last?.role !== "assistant")) {
+        const label = event.error
+          ? t("chat.error_prefix", "Error: {message}").replace("{message}", event.error)
+          : event.warning;
+        addMessage("assistant", label, true).body.textContent = label;
+      }
+      return;
+    }
+    if (event.type === "snapshot" && !["running", "stopping"].includes(event.state)) return;
+    if (event.type !== "snapshot" && event.sequence <= cursor) return;
+    cursor = event.sequence;
+    message ??= addMessage("assistant");
+    if (event.type === "snapshot") {
+      selectedJob = { job_id: job.job_id, state: event.state };
+      updateChatControls();
+      content = event.content;
+      status = event.status;
+      notice = event.error || event.warning;
+      message.extras.replaceChildren();
+      pendingTools = [];
+      thinkingBody = event.thinking ? addThinkingBubble(message.extras) : null;
+      if (thinkingBody) thinkingBody.textContent = event.thinking;
+      for (const tool of event.tools) showTool(tool);
+      if (event.context_budget) updateContextBudget(event.context_budget);
+    } else if (event.type === "delta") {
+      content += event.content;
+      status = "";
+    } else if (event.type === "thinking") {
+      thinkingBody ??= addThinkingBubble(message.extras);
+      thinkingBody.textContent += event.content;
+    } else if (event.type === "status") {
+      status = event.message;
+    } else if (event.type === "context_budget") {
+      updateContextBudget(event);
+    } else if (event.type === "warning" || event.type === "error") {
+      notice = event.message;
+    } else if (event.type === "tool_start" || event.type === "tool_end") {
+      showTool(event);
+    } else if (event.type === "job_state") {
+      selectedJob = { job_id: job.job_id, state: event.state };
+      updateChatControls();
+    }
+    if (selectedJob.state === "stopping") status = t("chat.stopping");
+    if (frame === null) frame = requestAnimationFrame(paint);
+  };
+
+  source.onerror = () => {
+    if (!isVisible() || source.readyState !== EventSource.CLOSED) return;
+    // A deleted conversation or expired login will reject the SSE request.
+    void selectSession(sessionId);
+  };
+}
+
 async function send() {
   if (sendBtn.disabled || document.getElementById("math-editor-dialog")?.open) return;
   const text = inputEl.value.trim();
-  if (!text && !pendingFiles.length) return;
-  if (modelSelect.disabled || !modelSelect.value) return;
+  const files = [...pendingFiles];
+  if ((!text && !files.length) || modelSelect.disabled || !modelSelect.value) return;
 
-  if (!currentSessionId) {
-    await createSession();
-  }
-  if (!currentSessionId) return;
-
-  const sessionId = currentSessionId;
-  const sessionSelection = sessionSelectionRequest;
-  const showsCurrentTurn = () => currentSessionId === sessionId &&
-    sessionSelectionRequest === sessionSelection;
-  if (text) inputEl.value = "";
-  sendBtn.disabled = true;
-  cancelBtn.disabled = false;
-  abortController = new AbortController();
-  stickToBottom = true;
-
-  const fileIds = pendingFiles.map((f) => f.id);
-  let displayContent = text;
-  let userRawText = text;
-  if (pendingFiles.length) {
-    const names = pendingFiles.map((f) => f.name).join(", ");
-    const filesPart = t("chat.attachment_files", "Attached files: {names}").replace("{names}", names);
-    displayContent += (text ? "\n\n" : "") + filesPart;
-    userRawText += (text ? "\n\n" : "") + filesPart;
-  }
-  const { body: userBody, div: userDiv, copyBtn: userCopyBtn } = addMessage("user", userRawText);
-  userBody.innerHTML = renderMarkdown(displayContent);
-  renderMathIn(userBody);
-  highlightIn(userBody);
-
-  pendingFiles = [];
-  renderAttachments();
-
-  const { body: assistantBody, extras: assistantExtras, div: assistantDiv, copyBtn: assistantCopyBtn } = addMessage("assistant");
-  assistantBody.textContent = "…";
-  let assistantText = "";
-  let thinkingBody = null;
-  const pendingTools = [];
-  let gotError = false;
-  let doneEvent = null;
-
-  const model = modelSelect.value;
-  const think = thinkToggle.checked;
-
-  const requestBody = JSON.stringify({
-    model,
+  const payload = JSON.stringify({
+    model: modelSelect.value,
     messages: text ? [{ role: "user", content: text }] : [],
-    think,
-    session_id: sessionId,
-    file_ids: fileIds,
+    think: thinkToggle.checked,
+    file_ids: files.map((file) => file.id),
   });
+  let sessionId = currentSessionId;
+  if (!sessionId) {
+    creatingForSend = true;
+    updateChatControls();
+    try {
+      sessionId = await createSession();
+    } finally {
+      creatingForSend = false;
+      updateChatControls();
+    }
+  }
+  if (!sessionId || submittingSessions.has(sessionId)) return;
 
-  let res;
+  let retry = retrySubmissions.get(sessionId);
+  if (retry?.payload !== payload) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    const id = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    retry = { payload, id };
+    retrySubmissions.set(sessionId, retry);
+  }
+  submittingSessions.add(sessionId);
+  updateChatControls();
   try {
-    res = await csrfFetch("/api/chat", {
+    const response = await csrfFetch(`/api/sessions/${sessionId}/chat-jobs`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: requestBody,
-      signal: abortController.signal,
+      body: JSON.stringify({ ...JSON.parse(payload), submission_id: retry.id }),
     });
-  } catch (err) {
-    assistantBody.textContent =
-      err.name === "AbortError"
-        ? t("chat.stopped")
-        : t("chat.error_prefix", "Error: {message}").replace("{message}", err.message);
-    assistantDiv.dataset.rawText = assistantBody.textContent;
-    if (assistantCopyBtn) assistantCopyBtn.hidden = false;
-    abortController = null;
-    cancelBtn.disabled = true;
-    sendBtn.disabled = false;
-    inputEl.focus();
-    return;
-  }
-
-  if (!res.ok || !res.body) {
-    assistantBody.textContent = t("chat.error_prefix", "Error: {message}").replace("{message}", res.status);
-    assistantDiv.dataset.rawText = assistantBody.textContent;
-    if (assistantCopyBtn) assistantCopyBtn.hidden = false;
-    abortController = null;
-    cancelBtn.disabled = true;
-    sendBtn.disabled = false;
-    inputEl.focus();
-    return;
-  }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  let placeholderCleared = false;
-  let streamRafId = null;
-  let stopped = false;
-  abortController.signal.addEventListener("abort", () => {
-    stopped = true;
-    buffer = "";
-    if (streamRafId !== null) {
-      cancelAnimationFrame(streamRafId);
-      streamRafId = null;
-    }
-    assistantBody.textContent = assistantText || t("chat.stopped");
-  }, { once: true });
-
-  function flushStreamFrame() {
-    streamRafId = null;
-    if (stopped) return;
-    if (!placeholderCleared) {
-      assistantBody.innerHTML = "";
-      placeholderCleared = true;
-    }
-    // Remove the "waiting" placeholder once actual content starts arriving.
-    const waiting = assistantBody.querySelector(".waiting-msg");
-    if (waiting) {
-      waiting.remove();
-    }
-    // During the stream we render raw text only. Full markdown, syntax
-    // highlighting and math rendering are deferred to the final renderSession()
-    // call so mobile WebKit is not overwhelmed by rebuilding the DOM for
-    // every single token.
-    assistantBody.textContent = assistantText;
-    assistantBody.style.whiteSpace = "pre-wrap";
-    if (stickToBottom) {
-      chatEl.scrollTop = chatEl.scrollHeight;
-    }
-  }
-
-  function scheduleStreamUpdate() {
-    if (streamRafId === null) {
-      streamRafId = requestAnimationFrame(flushStreamFrame);
-    }
-  }
-
-  function appendDelta(content) {
-    if (stopped) return;
-    assistantText += content;
-    scheduleStreamUpdate();
-  }
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done || stopped) break;
-      buffer += decoder.decode(value, { stream: true });
-
-      const endIndex = buffer.lastIndexOf("\n\n");
-      if (endIndex === -1) continue;
-      const chunk = buffer.slice(0, endIndex);
-      buffer = buffer.slice(endIndex + 2);
-
-      for (const payload of parseSseEvent(chunk)) {
-        if (!payload.trim()) continue;
-        let ev;
-        try {
-          ev = JSON.parse(payload);
-        } catch (e) {
-          console.warn("failed to parse SSE payload", payload, e);
-          continue;
+    const result = await response.json();
+    if (response.ok || response.status === 409) {
+      retrySubmissions.delete(sessionId);
+      if (currentSessionId === sessionId && !selectingSessionId) {
+        if (response.ok) {
+          if (inputEl.value.trim() === text) inputEl.value = "";
+          pendingFiles = pendingFiles.filter((file) => !files.includes(file));
         }
-
-        if (ev.type === "tool_start") {
-          const bubble = addToolBubble(assistantExtras, ev.name, ev.arguments);
-          pendingTools.push(bubble);
-        } else if (ev.type === "tool_end") {
-          const b = pendingTools.shift();
-          if (b) {
-            b.sum.textContent = b.sum.textContent.replace(
-              t("status.running", "Running…"),
-              t("status.done")
-            );
-            b.result.textContent = (ev.result || "").slice(0, 2000);
-            renderMediaFiles(b.result, ev.media || []);
-            if (stickToBottom) {
-              chatEl.scrollTop = chatEl.scrollHeight;
-            }
-          }
-          // Show a placeholder while waiting for the next ollama response so
-          // the UI does not look frozen between tool execution and deltas.
-          if (!placeholderCleared) {
-            assistantBody.innerHTML = "";
-            placeholderCleared = true;
-          }
-          if (assistantBody.querySelector(".waiting-msg") === null) {
-            const waiting = document.createElement("span");
-            waiting.className = "waiting-msg";
-            waiting.style.color = "var(--muted)";
-            waiting.style.fontStyle = "italic";
-            waiting.textContent = t("chat.generating");
-            assistantBody.appendChild(waiting);
-          }
-        } else if (ev.type === "context_budget") {
-          if (showsCurrentTurn()) updateContextBudget(ev);
-        } else if (ev.type === "status") {
-          if (!placeholderCleared) {
-            assistantBody.innerHTML = "";
-            placeholderCleared = true;
-          }
-          if (assistantBody.querySelector(".waiting-msg") === null) {
-            const waiting = document.createElement("span");
-            waiting.className = "waiting-msg";
-            waiting.style.color = "var(--muted)";
-            waiting.style.fontStyle = "italic";
-            waiting.textContent = ev.message || t("chat.processing");
-            assistantBody.appendChild(waiting);
-          }
-        } else if (ev.type === "warning") {
-          gotError = true;
-          if (!placeholderCleared) {
-            assistantBody.innerHTML = "";
-            placeholderCleared = true;
-          }
-          const span = document.createElement("span");
-          span.className = "warning-msg";
-          span.style.color = "#f0883e";
-          span.textContent = ev.message || t("status.empty_response");
-          assistantBody.appendChild(span);
-        } else if (ev.type === "thinking") {
-          if (!thinkingBody) thinkingBody = addThinkingBubble(assistantExtras);
-          thinkingBody.textContent += ev.content;
-          scheduleStreamUpdate();
-        } else if (ev.type === "delta") {
-          appendDelta(ev.content);
-        } else if (ev.type === "error") {
-          gotError = true;
-          if (!placeholderCleared) {
-            assistantBody.innerHTML = "";
-            placeholderCleared = true;
-          }
-          const span = document.createElement("span");
-          span.style.color = "#f85149";
-          span.textContent = t("chat.error_prefix", "Error: {message}").replace("{message}", ev.message);
-          assistantBody.appendChild(span);
-        } else if (ev.type === "done") {
-          doneEvent = ev;
-          break;
-        }
+        await selectSession(sessionId, response.ok ? result : null);
+        if (currentSessionId === sessionId) inputEl.focus();
       }
-    }
-  } catch (err) {
-    if (err.name === "AbortError") {
-      assistantBody.textContent = assistantText || t("chat.stopped");
     } else {
-      assistantBody.textContent = t("chat.error_prefix", "Error: {message}").replace("{message}", err.message);
+      throw new Error(result.error || response.status);
     }
-    assistantDiv.dataset.rawText = assistantBody.textContent;
-  }
-
-  // Flush any trailing SSE data that did not end with a double newline.
-  let hadTrailingDelta = false;
-  if (!stopped && buffer.trim()) {
-    for (const payload of parseSseEvent(buffer)) {
-      if (!payload.trim()) continue;
-      let ev;
-      try {
-        ev = JSON.parse(payload);
-      } catch {
-        continue;
-      }
-      if (ev.type === "delta") {
-        assistantText += ev.content;
-        hadTrailingDelta = true;
-      } else if (ev.type === "context_budget") {
-        if (showsCurrentTurn()) updateContextBudget(ev);
-      } else if (ev.type === "done") {
-        doneEvent = ev;
-      }
-    }
-  }
-  // Cancel any pending animation frame and render the trailing text immediately
-  // so the user does not see raw text linger before renderSession() rebuilds
-  // the pane.
-  if (hadTrailingDelta && streamRafId !== null) {
-    cancelAnimationFrame(streamRafId);
-    streamRafId = null;
-  }
-  if (assistantText) {
-    flushStreamFrame();
-  }
-
-  if (!stopped && !assistantText && !pendingTools.length && !thinkingBody && !gotError) {
-    assistantBody.textContent = t("chat.no_response");
-  }
-
-  assistantDiv.dataset.rawText = assistantText || assistantBody.textContent || "";
-  if (assistantCopyBtn) {
-    assistantCopyBtn.hidden = false;
-  }
-  if (userCopyBtn) {
-    userCopyBtn.hidden = false;
-  }
-
-  abortController = null;
-  cancelBtn.disabled = true;
-  try {
-    // Preserve the rendered error when refreshing the chat from its saved state.
-    const errorHtml = gotError ? assistantBody.innerHTML : null;
-
-    if (!showsCurrentTurn()) return;
-    if (stopped) {
-      updateTokenGaugeFromSession();
-    } else {
-      await selectSession(sessionId);
-      if (currentSessionId !== sessionId || sessionSelectionRequest !== sessionSelection + 1) return;
-      if (doneEvent) updateTokenGaugeFromCounts(doneEvent);
-    }
-
-    if (errorHtml && chatEl.lastElementChild) {
-      const lastBody = chatEl.lastElementChild.querySelector(".body");
-      if (lastBody && lastBody.textContent.trim() === t("chat.no_response")) {
-        lastBody.innerHTML = errorHtml;
-      }
+  } catch (error) {
+    if (currentSessionId === sessionId) {
+      alert(t("chat.error_prefix", "Error: {message}").replace("{message}", error.message));
     }
   } finally {
-    sendBtn.disabled = false;
-    inputEl.focus();
+    submittingSessions.delete(sessionId);
+    updateChatControls();
   }
 }
 
@@ -1035,7 +922,6 @@ async function clearMessages() {
   }
 
   const sessionId = currentSessionId;
-  const sessionSelection = sessionSelectionRequest;
   try {
     const res = await csrfFetch(`/api/sessions/${sessionId}/messages`, {
       method: "DELETE",
@@ -1043,8 +929,12 @@ async function clearMessages() {
     if (!res.ok) throw new Error(res.statusText);
     const data = await res.json();
     if (!data.cleared) throw new Error(t("chat.clear_failed"));
-    if (currentSessionId !== sessionId || sessionSelectionRequest !== sessionSelection) return;
+    if (currentSessionId !== sessionId ||
+        (selectingSessionId !== null && selectingSessionId !== sessionId)) return;
     sessionSelectionRequest++;
+    selectingSessionId = null;
+    followChatJob(null);
+    retrySubmissions.delete(sessionId);
 
     if (currentSession) {
       currentSession.messages = [];
@@ -1064,9 +954,31 @@ async function clearMessages() {
 
 clearBtn.addEventListener("click", clearMessages);
 
-cancelBtn.addEventListener("click", () => {
-  if (abortController) {
-    abortController.abort();
+cancelBtn.addEventListener("click", async () => {
+  if (cancelBtn.disabled || !selectedJob) return;
+  const sessionId = currentSessionId;
+  const jobId = selectedJob.job_id;
+  stoppingJob = jobId;
+  updateChatControls();
+  try {
+    const res = await csrfFetch(`/api/sessions/${sessionId}/chat-jobs/${jobId}/cancel`, {
+      method: "POST",
+    });
+    if (!res.ok) throw new Error(res.status);
+    const job = await res.json();
+    if (currentSessionId !== sessionId || selectedJob?.job_id !== jobId) return;
+    if (job.state === "stopping") {
+      selectedJob = job;
+    } else if (selectingSessionId === null) {
+      await selectSession(sessionId);
+    }
+  } catch (error) {
+    if (currentSessionId === sessionId) {
+      alert(t("chat.error_prefix", "Error: {message}").replace("{message}", error.message));
+    }
+  } finally {
+    if (stoppingJob === jobId) stoppingJob = null;
+    updateChatControls();
   }
 });
 

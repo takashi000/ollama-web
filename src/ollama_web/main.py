@@ -21,6 +21,8 @@ def main() -> int:
         host=settings.host,
         port=settings.port,
         reload=False,
+        workers=1,
+        timeout_graceful_shutdown=5,
     )
     return 0
 

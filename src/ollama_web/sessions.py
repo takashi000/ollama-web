@@ -246,7 +246,7 @@ class SessionStore:
     def create(self, title: str | None = None) -> dict[str, Any]:
         session_id = uuid.uuid4().hex
         now = _now()
-        session = {
+        session: dict[str, Any] = {
             "id": session_id,
             "title": title or t("session.default_title"),
             "created_at": now,
@@ -316,15 +316,17 @@ class SessionStore:
         session = self.get(session_id)
         if session is None:
             return None
-        msg = ChatMessage(
-            role=role,
-            content=content,
-            attachments=list(attachments or []),
-            token_count=token_count,
-            sent_at=sent_at,
-        ).to_dict()
+        self.append_message(
+            session, ChatMessage(role, content, list(attachments or []), token_count, sent_at),
+        )
+        self.save(session)
+        return session
+
+    def append_message(self, session: dict[str, Any], message: ChatMessage) -> dict[str, Any]:
+        """Append to an in-memory session so a caller can commit related changes together."""
+        msg = message.to_dict()
         session["messages"].append(msg)
-        if role == "user" and len(session["messages"]) <= 2:
+        if message.role == "user" and len(session["messages"]) <= 2:
             first_user = next(
                 (m for m in session["messages"] if m["role"] == "user"),
                 None,
@@ -333,8 +335,7 @@ class SessionStore:
                 title = first_user["content"].strip().replace("\n", " ")[:40]
                 session["title"] = title + ("…" if len(first_user["content"]) > 40 else "")
         self._update_session_token_count(session)
-        self.save(session)
-        return session
+        return msg
 
     def _update_session_token_count(self, session: dict[str, Any]) -> None:
         """Update the session token_count from the most recent assistant message.
@@ -509,14 +510,6 @@ class SessionStore:
         session = self.get(session_id)
         if session is None:
             return None
-        # Remove uploaded/fetched physical files.
-        files_dir = self._files_dir(session_id)
-        try:
-            if files_dir.exists():
-                shutil.rmtree(files_dir)
-                files_dir.mkdir(parents=True, exist_ok=True)
-        except Exception:  # noqa: BLE001
-            pass
         session["messages"] = []
         session["files"] = []
         session["_file_epoch"] = uuid.uuid4().hex
@@ -524,4 +517,12 @@ class SessionStore:
         session["updated_at"] = _now()
         session.pop("token_count", None)
         self._save(session_id, session)
+        # Invalidate the metadata before removing the corresponding files.
+        files_dir = self._files_dir(session_id)
+        try:
+            if files_dir.exists():
+                shutil.rmtree(files_dir)
+                files_dir.mkdir(parents=True, exist_ok=True)
+        except Exception:  # noqa: BLE001
+            pass
         return session

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -276,6 +277,18 @@ class Harness:
         except OSError:
             return []
         return [int(pid) for pid in re.findall(r"chat worker started pid=(\d+)", text)]
+
+    def start_chat(self, payload, session=None):
+        path = f"/api/sessions/{session or self.session}/chat-jobs"
+        return self.client.post(path, headers=self.headers, json={
+            "submission_id": uuid.uuid4().hex, **payload,
+        })
+
+    def chat(self, payload, timeout=10):
+        job_id = self.start_chat(payload).raise_for_status().json()["job_id"]
+        return self.client.get(
+            f"/api/sessions/{self.session}/chat-jobs/{job_id}/events", timeout=timeout,
+        )
 
     def mcp_events(self):
         if not self.marker.exists():
